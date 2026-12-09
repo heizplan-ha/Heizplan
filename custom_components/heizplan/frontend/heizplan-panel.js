@@ -317,7 +317,8 @@
     _week(roomId) {
       const plan = this._viewed();
       const room = roomId ? this._data.rooms.find((r) => r.id === roomId) : null;
-      return room && room.own_week && plan.weeks[roomId] ? plan.weeks[roomId] : plan.week;
+      if (room && room.own_week && plan.weeks[roomId]) return plan.weeks[roomId];
+      return plan.week || Object.values(plan.weeks || {})[0];
     }
 
     // Wochenbalken (gemeinsam: roomId = null)

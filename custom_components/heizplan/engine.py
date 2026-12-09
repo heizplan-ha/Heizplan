@@ -462,7 +462,11 @@ class HeizplanEngine:
             "mode": self.data["mode"],
             "rooms": self.data["rooms"],
             "levels": self.data["levels"],
-            "plans": self.data["plans"],
+            # Für ältere, noch zwischengespeicherte Oberflächen: jede Raum-Woche aufgelöst mitschicken
+            "plans": [
+                {**plan, "weeks": {r["id"]: self.week_for(r["id"], plan["id"]) for r in self.data["rooms"]}}
+                for plan in self.data["plans"]
+            ],
             "active_plan": self.data["active_plan"],
             "palette": logic.PALETTE,
             "overrides": self.data["overrides"],
