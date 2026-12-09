@@ -441,15 +441,32 @@ class HeizplanEngine:
         self.async_evaluate()
         async_dispatcher_send(self.hass, SIGNAL_UPDATE)
 
-    def set_manual(self, room_id: str, temp: float) -> None:
-        """Temperatur von Hand (aus der Oberfläche); gilt die eingestellte Dauer."""
+    def set_manual(
+        self,
+        room_id: str,
+        temp: float,
+        minutes: int | None = None,
+        until: datetime | None = None,
+        mode: str | None = None,
+    ) -> None:
+        """Temperatur von Hand (aus der Oberfläche).
+        Ende: mode "next" = bis zum nächsten Planwechsel, "open" = bis auf Weiteres,
+        sonst minutes oder until, ohne Angabe die Standard-Dauer aus den Einstellungen."""
         self.get_room(room_id)
-        hours = float(self.data["settings"]["manual_hours"])
-        self.data["overrides"][room_id] = {
-            "kind": "manual",
-            "temp": float(temp),
-            "until": _iso(dt_util.now() + timedelta(hours=hours)),
-        }
+        now = dt_util.now()
+        if mode == "open":
+            end = None
+        elif mode == "next":
+            end = logic.level_at(self.week_for(room_id), now)[1]
+        elif until is not None:
+            if until <= now:
+                raise ValueError("Das Ende muss in der Zukunft liegen")
+            end = until
+        elif minutes:
+            end = now + timedelta(minutes=minutes)
+        else:
+            end = now + timedelta(hours=float(self.data["settings"]["manual_hours"]))
+        self.data["overrides"][room_id] = {"kind": "manual", "temp": float(temp), "until": _iso(end), "end_mode": mode or ("until" if until else "minutes" if minutes else "default")}
         self._changed()
 
     def resume(self, room_id: str) -> None:

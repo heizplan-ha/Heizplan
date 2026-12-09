@@ -163,7 +163,16 @@
   .round.big { width: 48px; height: 48px; }
   .round.big svg { width: 22px; height: 22px; }
   .room.home .stack { margin-top: 8px; }
-  .room-extra { min-height: 0; }
+  .room-extra { display: flex; gap: 16px; flex-wrap: wrap; }
+  .dur-btn { padding-left: 0; color: var(--hp-text); min-height: 40px; text-decoration: underline; text-underline-offset: 3px; }
+  .dur { margin-top: 8px; padding: 12px; border-radius: 14px; background: color-mix(in srgb, var(--hp-text) 6%, var(--hp-surface)); }
+  .dur[hidden] { display: none; }
+  .dur-head { display: flex; align-items: center; justify-content: space-between; font-size: 14px; margin-bottom: 8px; }
+  .icon-btn.small { width: 36px; height: 36px; }
+  .icon-btn.small svg { width: 18px; height: 18px; }
+  .dur .chip { min-height: 40px; font-size: 14px; }
+  .dur-time { display: flex; gap: 8px; margin-top: 10px; }
+  .dur-time input { min-height: 40px; border-radius: 10px; border: 1px solid var(--hp-line); background: var(--hp-surface); color: var(--hp-text); font: inherit; font-size: 16px; padding: 0 10px; }
   .back-plan { padding-left: 0; color: var(--hp-text); min-height: 40px; text-decoration: underline; text-underline-offset: 3px; }
   .strip { position: relative; height: 10px; border-radius: 5px; overflow: hidden; background: var(--hp-off); margin-top: 12px; transition: opacity .2s; }
   .strip.paused { opacity: .38; }
@@ -504,6 +513,7 @@
       els.minus = h("button", { class: "round big", "aria-label": `${room.name} kühler`, onclick: () => this._nudge(room, -1) }, svgIcon(ICON.minus));
       els.plus = h("button", { class: "round big", "aria-label": `${room.name} wärmer`, onclick: () => this._nudge(room, 1) }, svgIcon(ICON.plus));
       els.extra = h("div", { class: "room-extra" });
+      els.dur = h("div", { class: "dur", hidden: true });
       const today = dayKey(new Date());
       els.strip = h("div", { class: "strip", "aria-hidden": "true" });
       for (const seg of this._segments(this._activeWeek(room.id)[today])) {
@@ -515,7 +525,7 @@
         h("div", { class: "home-grid" },
           h("div", { class: "home-left" }, h("h2", { class: "room-name", text: room.name }), els.now),
           h("div", { class: "home-set" }, h("span", { class: "set-lbl", text: "Ziel" }), h("div", { class: "set-ctrl" }, els.minus, els.val, els.plus))),
-        els.state, els.extra, els.strip);
+        els.state, els.extra, els.dur, els.strip);
       this._roomEls.set(room.id, els);
       return section;
     }
@@ -531,10 +541,62 @@
       clearTimeout(els.timer);
       els.timer = setTimeout(async () => {
         const temp = els.pending;
-        try { await this._call({ type: "heizplan/manual", room_id: room.id, temp }); } catch (e) { /* Hinweis kommt über _call */ }
+        const st2 = this._data.status[room.id] || {};
+        const keep = st2.kind === "manual" ? this._currentEnd(room.id) : null;
+        try { await this._call({ type: "heizplan/manual", room_id: room.id, temp, ...(keep || {}) }); } catch (e) { /* Hinweis kommt über _call */ }
         if (els.pending === temp) els.pending = undefined;
+        if (!keep) this._openDur(room, true);
         this._updateStatus();
       }, 900);
+    }
+
+    // Ende der aktuellen Hand-Änderung so beibehalten, wie es gewählt wurde
+    _currentEnd(roomId) {
+      const o = (this._data.overrides || {})[roomId];
+      if (!o) return null;
+      if (o.end_mode === "open" || !o.until) return { mode: "open" };
+      if (o.end_mode === "next") return { mode: "next" };
+      return { until: o.until };
+    }
+
+    _openDur(room, open) {
+      const els = this._roomEls.get(room.id);
+      if (!els) return;
+      els.durOpen = open === undefined ? !els.durOpen : open;
+      els.dur.hidden = !els.durOpen;
+      if (!els.durOpen) return;
+      const st = this._data.status[room.id] || {};
+      const temp = () => (els.pending !== undefined ? els.pending : st.desired);
+      const o = (this._data.overrides || {})[room.id] || {};
+      const planEnd = st.plan_until ? fmtUntil(st.plan_until) : "";
+      const set = async (extra, btn) => {
+        await this._call({ type: "heizplan/manual", room_id: room.id, temp: temp(), ...extra }, btn);
+        this._openDur(room, false);
+      };
+      const opts = [
+        ["next", `Bis Planwechsel${planEnd ? ` (${planEnd})` : ""}`, { mode: "next" }],
+        ["60", "1 Std.", { minutes: 60 }],
+        ["120", "2 Std.", { minutes: 120 }],
+        ["240", "4 Std.", { minutes: 240 }],
+        ["open", "Bis auf Weiteres", { mode: "open" }],
+      ];
+      const chips = opts.map(([k, label, extra]) => h("button", {
+        class: "chip", "aria-pressed": String(o.end_mode === k || (k === "open" && o.kind === "manual" && !o.until)),
+        onclick: (e) => set(extra, e.currentTarget),
+      }, label));
+      const timeIn = h("input", { type: "time", step: "900", value: "22:00", "aria-label": "Uhrzeit", autocomplete: "off", "data-lpignore": "true" });
+      const timeGo = h("button", { class: "btn", onclick: (e) => {
+        if (!timeIn.value) return;
+        const [hh, mm] = timeIn.value.split(":").map(Number);
+        const d = new Date(); d.setHours(hh, mm, 0, 0);
+        if (d <= new Date()) d.setDate(d.getDate() + 1);
+        set({ until: d.toISOString() }, e.currentTarget);
+      } }, "Bis Uhrzeit");
+      els.dur.replaceChildren(
+        h("div", { class: "dur-head" }, h("span", { text: "Wie lange gilt die Temperatur?" }),
+          h("button", { class: "icon-btn small", "aria-label": "Schließen", onclick: () => this._openDur(room, false) }, svgIcon(ICON.close))),
+        h("div", { class: "choices" }, chips),
+        h("div", { class: "dur-time" }, timeIn, timeGo));
     }
 
     // ---- Einrichten
@@ -666,8 +728,10 @@
         els.minus.disabled = locked; els.plus.disabled = locked;
         els.state.replaceChildren(...this._stackItems(st));
         els.extra.replaceChildren(...(["boost", "manual"].includes(st.kind)
-          ? [h("button", { class: "btn quiet back-plan", onclick: (e) => { els.pending = undefined; this._resume(room, e.currentTarget); } }, "Zurück zum Plan")]
+          ? [h("button", { class: "btn quiet back-plan", onclick: (e) => { els.pending = undefined; els.durOpen = false; els.dur.hidden = true; this._resume(room, e.currentTarget); } }, "Zurück zum Plan"),
+            h("button", { class: "btn quiet dur-btn", "aria-expanded": String(!!els.durOpen), onclick: () => this._openDur(room) }, "Dauer ändern")]
           : []));
+        if (!["boost", "manual"].includes(st.kind) && els.durOpen && els.pending === undefined) { els.durOpen = false; els.dur.hidden = true; }
         els.nowLine.style.left = `${pct}%`;
         els.strip.classList.toggle("paused", st.kind !== "plan" && st.available !== false);
       }
@@ -696,7 +760,7 @@
         case "window": return "Fenster offen: Heizung aus";
         case "away": return `Abwesend ${fmtTemp(l.temp)} °C${l.until ? until : ", bis auf Weiteres"}`;
         case "boost": return `Boost ${fmtTemp(l.temp)} °C${until}`;
-        case "manual": return `Von Hand ${fmtTemp(l.temp)} °C${until}`;
+        case "manual": return `Von Hand ${fmtTemp(l.temp)} °C${l.until ? until : ", bis auf Weiteres"}`;
         default: return `${this._lvName(l.level)} ${fmtTemp(l.temp)} °C${until}`;
       }
     }

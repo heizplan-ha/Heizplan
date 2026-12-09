@@ -197,7 +197,7 @@ def layers(
             result.append({"kind": "away", "temp": float(mode["temp"]), "level": None, "until": until})
     if override:
         until = parse_dt(override.get("until"))
-        if until and until > now:
+        if until is None or until > now:  # ohne Ende: bis auf Weiteres
             result.append({"kind": override["kind"], "temp": float(override["temp"]), "level": None, "until": until})
     level, next_change = level_at(week, now)
     result.append({"kind": "plan", "temp": level_temp(room, level), "level": level, "until": next_change})
@@ -233,7 +233,7 @@ def override_expired(override: dict[str, Any] | None, now: datetime) -> bool:
     if not override:
         return False
     until = parse_dt(override.get("until"))
-    return until is None or until <= now
+    return until is not None and until <= now
 
 
 def migrate(stored: dict[str, Any]) -> dict[str, Any]:

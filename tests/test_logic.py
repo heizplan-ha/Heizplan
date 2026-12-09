@@ -128,6 +128,9 @@ def test_abgelaufene_ausnahmen():
     past = (now - timedelta(minutes=1)).isoformat()
     assert desired(override={"kind": "manual", "temp": 25, "until": past}, now=now)["kind"] == "plan"
     assert logic.override_expired({"until": past}, now)
+    # ohne Ende: bis auf Weiteres
+    assert not logic.override_expired({"until": None}, now)
+    assert desired(override={"kind": "manual", "temp": 23, "until": None}, now=now)["temp"] == 23
 
 
 def test_stufen_pro_raum():

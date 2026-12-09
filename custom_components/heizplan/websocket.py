@@ -211,7 +211,24 @@ def ws_plan_activate(hass, connection, msg):
     _guard(connection, msg, lambda: _engine(hass).activate_plan(msg["plan_id"]))
 
 
-@websocket_api.websocket_command({vol.Required("type"): "heizplan/manual", vol.Required("room_id"): str, vol.Required("temp"): TEMP})
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "heizplan/manual",
+        vol.Required("room_id"): str,
+        vol.Required("temp"): TEMP,
+        vol.Optional("minutes"): vol.All(vol.Coerce(int), vol.Range(min=15, max=14 * 24 * 60)),
+        vol.Optional("until"): str,
+        vol.Optional("mode"): vol.In(["next", "open"]),
+    }
+)
 @callback
 def ws_manual(hass, connection, msg):
-    _guard(connection, msg, lambda: _engine(hass).set_manual(msg["room_id"], msg["temp"]))
+    def run():
+        until = None
+        if msg.get("until"):
+            until = dt_util.parse_datetime(msg["until"])
+            if until is None:
+                raise ValueError("Ungültige Uhrzeit")
+        _engine(hass).set_manual(msg["room_id"], msg["temp"], msg.get("minutes"), until, msg.get("mode"))
+
+    _guard(connection, msg, run)
