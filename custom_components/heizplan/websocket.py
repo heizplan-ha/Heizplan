@@ -17,16 +17,17 @@ from .const import DOMAIN, SIGNAL_UPDATE
 
 TEMP = vol.All(vol.Coerce(float), vol.Range(min=5, max=30))
 
-BLOCK = vol.Schema({vol.Required("start"): str, vol.Required("level"): vol.In(logic.LEVELS)})
+BLOCK = vol.Schema({vol.Required("start"): str, vol.Required("level"): str})
+WEEK = {vol.Required(d): [BLOCK] for d in logic.DAYS}
 ROOM = vol.Schema(
     {
         vol.Optional("id"): vol.Any(None, str),
         vol.Required("name"): str,
         vol.Required("climate"): cv.entity_domain("climate"),
         vol.Optional("windows", default=[]): [cv.entity_domain("binary_sensor")],
-        vol.Required("levels"): {vol.Required(k): TEMP for k in logic.LEVELS},
-        vol.Optional("week"): vol.Any(None, {vol.Required(d): [BLOCK] for d in logic.DAYS}),
-    }
+        vol.Optional("levels"): {str: TEMP},
+    },
+    extra=vol.REMOVE_EXTRA,
 )
 
 
@@ -52,6 +53,12 @@ def async_register(hass: HomeAssistant) -> None:
         ws_boost,
         ws_resume,
         ws_settings,
+        ws_save_week,
+        ws_save_levels,
+        ws_plan_create,
+        ws_plan_rename,
+        ws_plan_delete,
+        ws_plan_activate,
     ):
         websocket_api.async_register_command(hass, handler)
 
@@ -147,3 +154,56 @@ def ws_resume(hass, connection, msg):
 @callback
 def ws_settings(hass, connection, msg):
     _guard(connection, msg, lambda: _engine(hass).save_settings(msg["settings"]))
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "heizplan/week/save", vol.Required("plan_id"): str, vol.Required("room_id"): str, vol.Required("week"): WEEK}
+)
+@websocket_api.require_admin
+@callback
+def ws_save_week(hass, connection, msg):
+    _guard(connection, msg, lambda: _engine(hass).save_week(msg["plan_id"], msg["room_id"], msg["week"]))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "heizplan/levels/save",
+        vol.Required("levels"): [
+            vol.Schema({vol.Optional("id"): vol.Any(None, str), vol.Required("name"): str, vol.Required("color"): str})
+        ],
+        vol.Optional("replace", default={}): {str: str},
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_save_levels(hass, connection, msg):
+    _guard(connection, msg, lambda: _engine(hass).save_levels(msg["levels"], msg["replace"]))
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "heizplan/plan/create", vol.Required("name"): str, vol.Optional("copy_from"): vol.Any(None, str)}
+)
+@websocket_api.require_admin
+@callback
+def ws_plan_create(hass, connection, msg):
+    _guard(connection, msg, lambda: _engine(hass).create_plan(msg["name"], msg.get("copy_from")))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "heizplan/plan/rename", vol.Required("plan_id"): str, vol.Required("name"): str})
+@websocket_api.require_admin
+@callback
+def ws_plan_rename(hass, connection, msg):
+    _guard(connection, msg, lambda: _engine(hass).rename_plan(msg["plan_id"], msg["name"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "heizplan/plan/delete", vol.Required("plan_id"): str})
+@websocket_api.require_admin
+@callback
+def ws_plan_delete(hass, connection, msg):
+    _guard(connection, msg, lambda: _engine(hass).delete_plan(msg["plan_id"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "heizplan/plan/activate", vol.Required("plan_id"): str})
+@callback
+def ws_plan_activate(hass, connection, msg):
+    _guard(connection, msg, lambda: _engine(hass).activate_plan(msg["plan_id"]))

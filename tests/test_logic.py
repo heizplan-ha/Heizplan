@@ -24,8 +24,9 @@ def room(**kw):
 
 
 def desired(r=None, mode=None, override=None, window=False, now=None):
+    r = r or room()
     return logic.desired_state(
-        r or room(), dict(logic.DEFAULT_SETTINGS), mode or {"type": "plan"}, override, window, 5.0, now or MON
+        r, r["week"], dict(logic.DEFAULT_SETTINGS), mode or {"type": "plan"}, override, window, 5.0, now or MON
     )
 
 
@@ -138,3 +139,34 @@ def test_round_step():
     assert logic.round_step(21.3, 0.5) == 21.5
     assert logic.round_step(21.2, 0.5) == 21.0
     assert logic.round_step(21.26, 0.1) == 21.3
+
+
+def test_migration_alter_stand():
+    alt = {"rooms": [{"id": "r1", "name": "Bad", "climate": "climate.bad", "levels": {"komfort": 22, "eco": 18, "nacht": 17}, "week": logic.default_week()}]}
+    neu = logic.migrate(alt)
+    assert [l["name"] for l in neu["levels"]] == ["Komfort", "Eco", "Nacht"]
+    assert neu["plans"][0]["name"] == "Normal" and "r1" in neu["plans"][0]["weeks"]
+    assert neu["active_plan"] == "normal"
+    assert "week" not in neu["rooms"][0]
+    assert logic.migrate(neu) == neu  # zweimal migrieren ändert nichts
+
+
+def test_stufe_ersetzen():
+    week = logic.default_week()
+    neu = logic.replace_level(week, {"eco": "komfort"}, ["komfort", "nacht"])
+    # Werktag: Nacht, Komfort ab 6, (Eco→Komfort) zusammengefasst, Nacht ab 22
+    assert neu["mon"] == [
+        {"start": "00:00", "level": "nacht"},
+        {"start": "06:00", "level": "komfort"},
+        {"start": "22:00", "level": "nacht"},
+    ]
+
+
+def test_unbekannte_stufe_nimmt_eco():
+    r = room(levels={"komfort": 21, "eco": 18, "nacht": 17})
+    assert logic.level_temp(r, "weg") == 18
+
+
+def test_default_week_mit_eigenen_stufen():
+    w = logic.default_week(["warm", "kalt"])
+    assert {b["level"] for d in logic.DAYS for b in w[d]} == {"warm"}

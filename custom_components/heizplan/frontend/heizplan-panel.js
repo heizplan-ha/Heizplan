@@ -8,10 +8,24 @@
     mon: "Montag", tue: "Dienstag", wed: "Mittwoch", thu: "Donnerstag",
     fri: "Freitag", sat: "Samstag", sun: "Sonntag",
   };
-  const LEVELS = ["komfort", "eco", "nacht"];
-  const LEVEL_NAME = { komfort: "Komfort", eco: "Eco", nacht: "Nacht" };
   const BOOST_MINUTES = [30, 60, 120, 180];
-  const DEFAULT_LEVELS = { komfort: 21, eco: 18, nacht: 17 };
+  // Palette: [hell, dunkel, Schrift]
+  const PALETTE = {
+    rot: ["#d8473f", "#e0665e", "#ffffff"],
+    orange: ["#e8843c", "#e98f4c", "#2d1404"],
+    bernstein: ["#f2b632", "#e3ae3c", "#2b1d00"],
+    gruen: ["#6fb36f", "#72b672", "#0d2a0d"],
+    tuerkis: ["#3fa9a0", "#4bb3aa", "#04221f"],
+    hellblau: ["#a3cdea", "#8dbbdc", "#0c2a3e"],
+    blau: ["#4a7fd0", "#5b8ddb", "#ffffff"],
+    nachtblau: ["#34508f", "#4a68b0", "#ffffff"],
+    violett: ["#7d5ba6", "#9172bb", "#ffffff"],
+    grau: ["#9aa5ae", "#7d8891", "#121a20"],
+  };
+  const PALETTE_NAME = {
+    rot: "Rot", orange: "Orange", bernstein: "Bernstein", gruen: "Grün", tuerkis: "Türkis",
+    hellblau: "Hellblau", blau: "Blau", nachtblau: "Nachtblau", violett: "Violett", grau: "Grau",
+  };
 
   // ---------------------------------------------------------------- Helfer
   function h(tag, props = {}, ...children) {
@@ -50,6 +64,8 @@
     window: "M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m0 2v7h5V4H6m7 0v7h5V4h-5m-7 9v7h5v-7H6m7 0v7h5v-7h-5z",
     minus: "M19 13H5v-2h14z",
     plus: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z",
+    away: "M9 3h6a2 2 0 0 1 2 2v2h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2V5a2 2 0 0 1 2-2m0 2v2h6V5H9M5 9v9h14V9H5m4 2h2v5H9v-5m4 0h2v5h-2v-5z",
+    trash: "M9 3v1H4v2h1v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6h1V4h-5V3H9m-2 3h10v13H7V6m2 2v9h2V8H9m4 0v9h2V8h-2z",
   };
 
   const fmtTemp = (t, digits = 1) =>
@@ -117,13 +133,31 @@
   .mode-bar .acts { display: flex; gap: 8px; margin-left: auto; }
   .mode-note { margin: 10px 2px 0; font-size: 14px; color: var(--hp-muted); line-height: 1.45; }
   .levels-card { margin: 14px 0 4px; border: 1px solid var(--hp-line); border-radius: 14px; background: var(--hp-surface); overflow: hidden; }
-  .lv-tabs { display: grid; grid-template-columns: repeat(3, 1fr); }
+  .lv-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+  .lv-head { display: flex; justify-content: flex-end; padding: 6px 8px 0; }
+  .btn.away-btn { background: var(--hp-nacht); color: #fff; border-color: transparent; font-weight: 500; min-height: 48px; padding: 0 18px; font-size: 15px; }
+  .btn.away-btn svg { width: 20px; height: 20px; }
+  .plans { display: flex; align-items: center; gap: 8px; margin: 22px 0 0; overflow-x: auto; padding: 2px 2px 4px; scrollbar-width: none; }
+  .plans::-webkit-scrollbar { display: none; }
+  .plan-tab { flex: none; border: 1px solid var(--hp-line); background: var(--hp-surface); border-radius: 999px; min-height: 40px; padding: 0 14px; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; }
+  .plan-tab[aria-selected="true"] { background: var(--hp-text); color: var(--hp-surface); border-color: transparent; font-weight: 500; }
+  .plan-tab .act { width: 8px; height: 8px; border-radius: 50%; background: #3fa34d; flex: none; }
+  .plan-tab.add { padding: 0 10px; }
+  .plan-tab svg, .plan-edit svg { width: 18px; height: 18px; fill: currentColor; }
+  .plan-edit { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; background: none; display: grid; place-items: center; color: var(--hp-muted); }
+  .plan-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--hp-text) 6%, var(--hp-surface)); font-size: 14px; line-height: 1.4; }
+  .plan-note.quiet { background: none; padding: 4px 2px 0; color: var(--hp-muted); }
+  .lv-edit-row { border-bottom: 1px solid var(--hp-line); padding: 14px 0; }
+  .lv-edit-top { display: flex; gap: 8px; align-items: center; }
+  .lv-edit-top input { flex: 1; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--hp-line); background: var(--hp-bg); color: var(--hp-text); font: inherit; font-size: 16px; }
+  .colors { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .color { width: 34px; height: 34px; border-radius: 50%; border: 2px solid transparent; padding: 0; }
+  .color[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--hp-surface), 0 0 0 4px var(--hp-text); }
+  .lv-gone { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; color: var(--hp-muted); margin-top: 8px; }
+  .lv-gone select { min-height: 40px; border-radius: 10px; border: 1px solid var(--hp-line); background: var(--hp-bg); color: var(--hp-text); font: inherit; padding: 0 8px; }
   .lv-tab { border: 0; padding: 12px 12px 10px; text-align: left; display: flex; flex-direction: column; gap: 2px; min-height: 60px; background: var(--hp-surface); opacity: .72; border-bottom: 1px solid var(--hp-line); }
   .lv-tab .nm { font-size: 14px; font-weight: 500; }
   .lv-tab .rg { font-size: 18px; font-weight: 300; font-variant-numeric: tabular-nums; }
-  .lv-tab.komfort { background: var(--hp-komfort); color: var(--hp-komfort-ink); }
-  .lv-tab.eco { background: var(--hp-eco); color: var(--hp-eco-ink); }
-  .lv-tab.nacht { background: var(--hp-nacht); color: var(--hp-nacht-ink); }
   .lv-tab[aria-selected="true"] { opacity: 1; box-shadow: inset 0 -3px 0 var(--hp-text); }
   .lv-rows { padding: 0 14px; }
   .lv-rows .stepper:last-child { border-bottom: 0; }
@@ -161,7 +195,6 @@
   .week .band { transition: opacity .2s; }
   .band.today { height: 26px; }
   .seg { position: absolute; top: 0; bottom: 0; }
-  .seg.komfort { background: var(--hp-komfort); } .seg.eco { background: var(--hp-eco); } .seg.nacht { background: var(--hp-nacht); }
   .now { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--hp-text); box-shadow: 0 0 0 1.5px var(--hp-surface); }
   .ticks { grid-column: 2; display: flex; justify-content: space-between; font-size: 11px; color: var(--hp-muted); font-variant-numeric: tabular-nums; margin-top: 2px; }
   .legend { display: flex; gap: 14px; margin-top: 10px; font-size: 12px; color: var(--hp-muted); flex-wrap: wrap; }
@@ -199,7 +232,6 @@
   .round { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--hp-line); background: var(--hp-surface); display: grid; place-items: center; padding: 0; }
   .round svg { width: 18px; height: 18px; fill: currentColor; }
   .swatch { width: 14px; height: 14px; border-radius: 4px; display: inline-block; }
-  .swatch.komfort { background: var(--hp-komfort); } .swatch.eco { background: var(--hp-eco); } .swatch.nacht { background: var(--hp-nacht); }
   .choices { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip { border: 1px solid var(--hp-line); background: var(--hp-surface); border-radius: 10px; min-height: 44px; padding: 0 14px; font-size: 15px; }
   .chip[aria-pressed="true"] { border-color: var(--hp-text); box-shadow: inset 0 0 0 1px var(--hp-text); font-weight: 500; }
@@ -212,9 +244,6 @@
   .editor-bar .blk:first-child { border-radius: 10px 0 0 10px; }
   .editor-bar .blk.last { border-radius: 0 10px 10px 0; }
   .editor-bar .blk:first-child.last { border-radius: 10px; }
-  .blk.komfort { background: var(--hp-komfort); color: var(--hp-komfort-ink); }
-  .blk.eco { background: var(--hp-eco); color: var(--hp-eco-ink); }
-  .blk.nacht { background: var(--hp-nacht); color: var(--hp-nacht-ink); }
   .blk b { font-weight: 600; font-size: 14px; }
   .blk[aria-pressed="true"] { box-shadow: inset 0 0 0 3px var(--hp-text); z-index: 1; }
   .handle { position: absolute; top: -10px; bottom: -10px; width: 36px; margin-left: -18px; z-index: 3; display: flex; justify-content: center; cursor: ew-resize; touch-action: none; }
@@ -228,9 +257,6 @@
   .levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
   .levels button { border: 0; border-radius: 12px; min-height: 64px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 8px 12px; font-size: 14px; }
   .levels button span { font-size: 18px; font-weight: 300; font-variant-numeric: tabular-nums; }
-  .levels button.komfort { background: var(--hp-komfort); color: var(--hp-komfort-ink); }
-  .levels button.eco { background: var(--hp-eco); color: var(--hp-eco-ink); }
-  .levels button.nacht { background: var(--hp-nacht); color: var(--hp-nacht-ink); }
   .levels button[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--hp-surface), 0 0 0 5px var(--hp-text); }
   .detail-actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
   .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
@@ -269,6 +295,22 @@
       }
     }
     get hass() { return this._hass; }
+
+    // ---- Stufen und Pläne
+    _isDark() {
+      return this.hasAttribute("dark") || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches && !(this._hass && this._hass.themes && this._hass.themes.darkMode === false));
+    }
+    _colors(key) { const c = PALETTE[key] || PALETTE.grau; return { bg: this._isDark() ? c[1] : c[0], ink: c[2] }; }
+    _lv(id) { return (this._data.levels || []).find((l) => l.id === id); }
+    _lvName(id) { const l = this._lv(id); return l ? l.name : "?"; }
+    _lvCol(id) { const l = this._lv(id); return this._colors(l ? l.color : "grau"); }
+    _lvStyle(id) { const c = this._lvCol(id); return `background:${c.bg};color:${c.ink}`; }
+    _plan(id) { return this._data.plans.find((p) => p.id === id) || this._data.plans[0]; }
+    _viewed() {
+      if (!this._viewPlan || !this._data.plans.some((p) => p.id === this._viewPlan)) this._viewPlan = this._data.active_plan;
+      return this._plan(this._viewPlan);
+    }
+    _week(roomId) { return this._viewed().weeks[roomId]; }
     set narrow(v) { this._narrow = v; if (this._menuBtn) this._menuBtn.narrow = v; }
     set panel(v) { this._panel = v; }
 
@@ -307,7 +349,7 @@
 
     _onData(data) {
       this._data = data;
-      const key = JSON.stringify([data.rooms, data.settings]);
+      const key = JSON.stringify([data.rooms, data.settings, data.levels, data.plans, data.active_plan, this._viewPlan]);
       if (key !== this._roomsKey || !this._built) {
         this._roomsKey = key;
         const scroll = this.scrollTop;
@@ -328,7 +370,7 @@
 
       this._modeBar = h("div", { class: "mode-bar" });
       main.append(this._modeBar);
-      if (d.rooms.length) main.append(this._buildLevels());
+      if (d.rooms.length) main.append(this._buildLevels(), this._buildPlans());
 
       if (!d.rooms.length) {
         main.append(h("div", { class: "empty" },
@@ -345,17 +387,18 @@
 
     _buildLevels() {
       const d = this._data;
-      if (!this._levelTab) this._levelTab = "komfort";
+      const ids = d.levels.map((l) => l.id);
+      if (!ids.includes(this._levelTab)) this._levelTab = ids[0];
       const rows = h("div", { class: "lv-rows" });
-      const tabs = LEVELS.map((l) => {
+      const tabs = ids.map((l) => {
         const temps = d.rooms.map((r) => r.levels[l]);
         const lo = Math.min(...temps), hi = Math.max(...temps);
         const range = lo === hi ? `${fmtTemp(lo)}°` : `${fmtTemp(lo)}–${fmtTemp(hi)}°`;
-        return h("button", { class: `lv-tab ${l}`, role: "tab", "aria-selected": String(l === this._levelTab), onclick: () => {
+        return h("button", { class: "lv-tab", style: this._lvStyle(l), role: "tab", "aria-selected": String(l === this._levelTab), onclick: () => {
           this._levelTab = l;
-          tabs.forEach((t, i) => t.setAttribute("aria-selected", String(LEVELS[i] === l)));
+          tabs.forEach((t, i) => t.setAttribute("aria-selected", String(ids[i] === l)));
           fill();
-        } }, h("span", { class: "nm", text: LEVEL_NAME[l] }), h("span", { class: "rg", text: range }));
+        } }, h("span", { class: "nm", text: this._lvName(l) }), h("span", { class: "rg", text: range }));
       });
       const fill = () => {
         const l = this._levelTab;
@@ -363,7 +406,29 @@
       };
       fill();
       return h("section", { class: "levels-card", "aria-label": "Temperaturen der Stufen" },
-        h("div", { class: "lv-tabs", role: "tablist" }, tabs), rows);
+        h("div", { class: "lv-tabs", role: "tablist" }, tabs), rows,
+        h("div", { class: "lv-head" }, h("button", { class: "btn quiet", onclick: () => this._openLevels() }, svgIcon(ICON.edit), "Stufen bearbeiten")));
+    }
+
+    _buildPlans() {
+      const d = this._data;
+      const viewed = this._viewed();
+      const tabs = d.plans.map((p) => h("button", {
+        class: "plan-tab", role: "tab", "aria-selected": String(p.id === viewed.id),
+        "aria-label": p.id === d.active_plan ? `${p.name} (aktiv)` : p.name,
+        onclick: () => { this._viewPlan = p.id; this._roomsKey = ""; this._onData(this._data); },
+      }, p.id === d.active_plan ? h("span", { class: "act", title: "aktiv" }) : null, p.name));
+      const bar = h("div", { class: "plans", role: "tablist", "aria-label": "Pläne" },
+        tabs,
+        h("button", { class: "plan-edit", "aria-label": `Plan „${viewed.name}“ umbenennen oder löschen`, onclick: () => this._openPlanEdit(viewed) }, svgIcon(ICON.edit)),
+        h("button", { class: "plan-tab add", "aria-label": "Neuer Plan", onclick: () => this._openPlanNew(viewed) }, svgIcon(ICON.plus), "Plan"));
+      const active = this._plan(d.active_plan);
+      const note = viewed.id === active.id
+        ? h("div", { class: "plan-note quiet", text: d.plans.length > 1 ? `„${active.name}“ ist aktiv.` : `Plan „${active.name}“. Mit „Plan“ legst du weitere an, z. B. HomeOffice.` })
+        : h("div", { class: "plan-note" },
+          h("span", { text: `Du siehst „${viewed.name}“. Aktiv ist „${active.name}“.` }),
+          h("button", { class: "btn primary", onclick: (e) => this._call({ type: "heizplan/plan/activate", plan_id: viewed.id }, e.currentTarget) }, "Diesen Plan verwenden"));
+      return h("div", {}, bar, note);
     }
 
     _queueLevel(room, level, value) {
@@ -394,8 +459,8 @@
       for (const day of DAYS) {
         const label = h("div", { class: "dl", text: DAY_SHORT[day] });
         const band = h("button", { class: "band", "aria-label": `${DAY_LONG[day]} bearbeiten`, onclick: () => this._openDay(room.id, day) });
-        for (const seg of this._segments(room.week[day])) {
-          band.append(h("div", { class: `seg ${seg.level}`, style: `left:${seg.from / 14.4}%;width:${(seg.to - seg.from) / 14.4}%` }));
+        for (const seg of this._segments(this._week(room.id)[day])) {
+          band.append(h("div", { class: "seg", style: `left:${seg.from / 14.4}%;width:${(seg.to - seg.from) / 14.4}%;background:${this._lvCol(seg.level).bg}` }));
         }
         els.bands[day] = band;
         els.labels[day] = label;
@@ -409,7 +474,7 @@
           els.state),
         els.actions,
         week,
-        h("div", { class: "legend" }, LEVELS.map((l) => h("span", {}, h("i", { style: `background:var(--hp-${l})` }), `${LEVEL_NAME[l]} ${fmtTemp(room.levels[l])}°`))));
+        h("div", { class: "legend" }, this._data.levels.map((l) => h("span", {}, h("i", { style: `background:${this._colors(l.color).bg}` }), `${l.name} ${fmtTemp(room.levels[l.id])}°`))));
       els.section = section;
       this._roomEls.set(room.id, els);
       return section;
@@ -453,13 +518,13 @@
             : h("button", { class: "btn", onclick: () => this._openBoost(room), disabled: !st.available || ["window", "away"].includes(st.kind) }, "Boost"),
           h("button", { class: "btn quiet", onclick: () => this._openRoom(room) }, svgIcon(ICON.edit), "Raum bearbeiten"));
 
-        els.week.classList.toggle("paused", st.kind !== "plan" && st.available !== false);
+        els.week.classList.toggle("paused", this._viewed().id === d.active_plan && st.kind !== "plan" && st.available !== false);
         for (const day of DAYS) {
           const isToday = day === today;
           els.bands[day].classList.toggle("today", isToday);
           els.labels[day].classList.toggle("today", isToday);
           let line = els.bands[day].querySelector(".now");
-          if (isToday) {
+          if (isToday && this._viewed().id === d.active_plan) {
             if (!line) { line = h("div", { class: "now" }); els.bands[day].append(line); }
             line.style.left = `${nowPct}%`;
           } else if (line) line.remove();
@@ -482,7 +547,7 @@
         bar.className = "mode-bar";
         bar.replaceChildren(
           h("div", { class: "txt", text: "Alle Räume folgen ihrem Wochenplan." }),
-          h("div", { class: "acts" }, h("button", { class: "btn", onclick: () => this._openAway() }, "Abwesend …")));
+          h("div", { class: "acts" }, h("button", { class: "btn away-btn", onclick: () => this._openAway() }, svgIcon(ICON.away), "Abwesend")));
       }
     }
 
@@ -493,14 +558,14 @@
         case "away": return `Abwesend ${fmtTemp(l.temp)} °C${l.until ? until : ", bis auf Weiteres"}`;
         case "boost": return `Boost ${fmtTemp(l.temp)} °C${until}`;
         case "manual": return `Von Hand ${fmtTemp(l.temp)} °C${until}`;
-        default: return `${LEVEL_NAME[l.level] || "Plan"} ${fmtTemp(l.temp)} °C${until}`;
+        default: return `${this._lvName(l.level)} ${fmtTemp(l.temp)} °C${until}`;
       }
     }
 
     _layerColor(l) {
-      if (l.kind === "plan") return `var(--hp-${l.level})`;
+      if (l.kind === "plan") return this._lvCol(l.level).bg;
       if (l.kind === "window") return "var(--error-color, #c62828)";
-      if (l.kind === "boost") return "var(--hp-komfort)";
+      if (l.kind === "boost") return PALETTE.orange[0];
       if (l.kind === "away") return "var(--hp-off)";
       return "var(--hp-muted)";
     }
@@ -609,7 +674,7 @@
 
     // ---- Boost
     _openBoost(room) {
-      const st = { minutes: 60, temp: room.levels.komfort };
+      const st = { minutes: 60, temp: Math.max(...Object.values(room.levels)) };
       const chips = BOOST_MINUTES.map((m) => {
         const b = h("button", { class: "chip", "aria-pressed": String(m === st.minutes), onclick: () => {
           st.minutes = m; chips.forEach((c) => c.setAttribute("aria-pressed", String(c === b)));
@@ -698,6 +763,118 @@
       });
     }
 
+    // ---- Pläne
+    _nameField(value, label) {
+      const input = h("input", { type: "text", value, maxlength: "30", autocomplete: "off", "data-lpignore": "true", "data-1p-ignore": "true", spellcheck: "false" });
+      return { input, el: h("label", { class: "field" }, h("span", { class: "lbl", text: label }), input) };
+    }
+
+    _openPlanNew(from) {
+      const f = this._nameField("", "Name des neuen Plans");
+      const go = h("button", { class: "btn primary", onclick: async (e) => {
+        const name = f.input.value.trim();
+        if (!name) { this._toast("Bitte einen Namen eingeben."); f.input.focus(); return; }
+        const plan = await this._call({ type: "heizplan/plan/create", name, copy_from: from.id }, e.currentTarget);
+        this._closeSheet();
+        this._viewPlan = plan.id; this._roomsKey = ""; this._onData(this._data);
+        this._toast(`„${name}“ angelegt. Er ist noch nicht aktiv.`);
+      } }, "Plan anlegen");
+      this._openSheet({
+        title: "Neuer Plan",
+        guard: () => f.input.value.trim() !== "",
+        body: [f.el, h("p", { class: "hint", text: `Startet als Kopie von „${from.name}“. Danach änderst du nur, was anders sein soll, und aktivierst ihn mit „Diesen Plan verwenden“.` })],
+        foot: [h("button", { class: "btn", onclick: () => this._sheetClose() }, "Abbrechen"), go],
+      });
+      setTimeout(() => f.input.focus(), 50);
+    }
+
+    _openPlanEdit(plan) {
+      const isActive = plan.id === this._data.active_plan;
+      const f = this._nameField(plan.name, "Name");
+      const save = h("button", { class: "btn primary", onclick: async (e) => {
+        const name = f.input.value.trim();
+        if (!name) { this._toast("Bitte einen Namen eingeben."); return; }
+        if (name !== plan.name) await this._call({ type: "heizplan/plan/rename", plan_id: plan.id, name }, e.currentTarget);
+        this._closeSheet();
+      } }, "Speichern");
+      const del = h("button", { class: "btn danger", style: "margin-top:24px", disabled: isActive || this._data.plans.length < 2, onclick: async () => {
+        const ok = await this._confirm(`„${plan.name}“ löschen?`, "Die Wochenpläne aller Räume in diesem Plan werden gelöscht.", "Löschen", true);
+        if (!ok) return;
+        await this._call({ type: "heizplan/plan/delete", plan_id: plan.id });
+        this._closeSheet();
+        this._viewPlan = this._data.active_plan;
+      } }, svgIcon(ICON.trash), "Plan löschen");
+      this._openSheet({
+        title: "Plan bearbeiten",
+        guard: () => f.input.value.trim() !== plan.name,
+        body: [f.el, del, isActive ? h("p", { class: "hint", text: "Der aktive Plan lässt sich nicht löschen. Aktiviere vorher einen anderen." }) : null],
+        foot: [h("button", { class: "btn", onclick: () => this._sheetClose() }, "Abbrechen"), save],
+      });
+    }
+
+    // ---- Stufen bearbeiten
+    _openLevels() {
+      const rows = clone(this._data.levels).map((l) => ({ ...l, gone: false, replace: null }));
+      const initial = JSON.stringify(rows);
+      const list = h("div");
+      const used = (id) => this._data.plans.some((p) => Object.values(p.weeks).some((w) => DAYS.some((dd) => w[dd].some((b) => b.level === id))));
+      const render = () => {
+        const alive = rows.filter((r) => !r.gone);
+        list.replaceChildren(...rows.map((r) => {
+          if (r.gone) {
+            const sel = h("select", {}, alive.filter((a) => a.id).map((a) => h("option", { value: a.id, selected: a.id === r.replace }, a.name)));
+            if (!r.replace && alive[0]) r.replace = alive.find((a) => a.id) ? alive.find((a) => a.id).id : null;
+            sel.addEventListener("change", () => { r.replace = sel.value; });
+            return h("div", { class: "lv-edit-row" },
+              h("div", { class: "lv-gone" }, h("s", { text: r.name }),
+                used(r.id) ? [h("span", { text: "wird gelöscht. In den Plänen ersetzen durch" }), sel] : h("span", { text: "wird gelöscht." }),
+                h("button", { class: "btn quiet", onclick: () => { r.gone = false; r.replace = null; render(); } }, "Rückgängig")));
+          }
+          const name = h("input", { type: "text", value: r.name, maxlength: "20", autocomplete: "off", "data-lpignore": "true", "data-1p-ignore": "true", "aria-label": "Name der Stufe" });
+          name.addEventListener("input", () => { r.name = name.value; });
+          const colors = Object.keys(PALETTE).map((k) => h("button", {
+            class: "color", style: `background:${this._colors(k).bg}`, "aria-label": PALETTE_NAME[k], "aria-pressed": String(r.color === k),
+            onclick: () => { r.color = k; render(); },
+          }));
+          const del = h("button", { class: "icon-btn", "aria-label": `${r.name} löschen`, disabled: alive.length <= 1, onclick: () => {
+            if (!r.id) { rows.splice(rows.indexOf(r), 1); } else { r.gone = true; }
+            render();
+          } }, svgIcon(ICON.trash));
+          return h("div", { class: "lv-edit-row" }, h("div", { class: "lv-edit-top" }, h("span", { class: "swatch", style: `background:${this._colors(r.color).bg};width:18px;height:18px` }), name, del), h("div", { class: "colors" }, colors));
+        }));
+        addBtn.disabled = alive.length >= 6;
+      };
+      const addBtn = h("button", { class: "btn", style: "margin-top:16px", onclick: () => {
+        const usedColors = rows.map((r) => r.color);
+        rows.push({ id: null, name: "", color: Object.keys(PALETTE).find((k) => !usedColors.includes(k)) || "grau", gone: false, replace: null });
+        render();
+        const inputs = list.querySelectorAll("input[type=text]");
+        if (inputs.length) inputs[inputs.length - 1].focus();
+      } }, svgIcon(ICON.plus), "Stufe hinzufügen");
+      render();
+      const save = h("button", { class: "btn primary", onclick: async (e) => {
+        const alive = rows.filter((r) => !r.gone);
+        if (alive.some((r) => !r.name.trim())) { this._toast("Jede Stufe braucht einen Namen."); return; }
+        const replace = {};
+        for (const r of rows.filter((x) => x.gone)) {
+          if (used(r.id) && !r.replace) { this._toast(`Bitte eine Ersatz-Stufe für „${r.name}“ wählen.`); return; }
+          replace[r.id] = r.replace || (alive.find((a) => a.id) || {}).id;
+        }
+        await this._call({ type: "heizplan/levels/save", levels: alive.map((r) => ({ id: r.id, name: r.name.trim(), color: r.color })), replace }, e.currentTarget);
+        this._closeSheet();
+        this._toast("Stufen gespeichert");
+      } }, "Speichern");
+      this._openSheet({
+        title: "Stufen bearbeiten",
+        guard: () => JSON.stringify(rows) !== initial,
+        body: [
+          h("p", { class: "hint", text: "Bis zu 6 Stufen. Die Temperatur je Raum stellst du danach in der Stufen-Karte ein; neue Stufen starten mit den Werten von Eco." }),
+          list, addBtn,
+        ],
+        foot: [h("button", { class: "btn", onclick: () => this._sheetClose() }, "Abbrechen"), save],
+      });
+    }
+
     // ---- Einstellungen
     _openSettings() {
       if (!this._data) return;
@@ -735,7 +912,7 @@
         .filter((s) => s.entity_id.startsWith("binary_sensor.") && ["window", "door", "opening", "garage_door"].includes(s.attributes.device_class))
         .sort((a, b) => (a.attributes.friendly_name || "").localeCompare(b.attributes.friendly_name || "", "de"));
       const r = room ? clone(room) : {
-        id: null, name: "", climate: climates[0].entity_id, windows: [], levels: { ...(this._data.rooms[0] ? this._data.rooms[0].levels : DEFAULT_LEVELS) }, week: null,
+        id: null, name: "", climate: climates[0].entity_id, windows: [], levels: null, week: null,
       };
       const nameOf = (id) => { const s = this._hass.states[id]; return (s && s.attributes.friendly_name) || id; };
       if (isNew) r.name = nameOf(r.climate).replace(/^(Heizung|Thermostat)\s+/i, "");
@@ -762,7 +939,8 @@
       const save = h("button", { class: "btn primary", onclick: async (e) => {
         if (!r.name.trim()) { this._toast("Bitte einen Namen eingeben."); nameIn.focus(); return; }
         const payload = { ...r, name: r.name.trim() };
-        if (!payload.week) delete payload.week;
+        delete payload.week;
+        if (!payload.levels) delete payload.levels;
         if (!payload.id) delete payload.id;
         await this._call({ type: "heizplan/room/save", room: payload }, e.currentTarget);
         this._closeSheet();
@@ -793,7 +971,9 @@
     _openDay(roomId, day) {
       const room = this._data.rooms.find((r) => r.id === roomId);
       if (!room) return;
-      const blocks = clone(room.week[day]);
+      const plan = this._viewed();
+      const ids = this._data.levels.map((l) => l.id);
+      const blocks = clone(this._week(roomId)[day]);
       const initial = JSON.stringify(blocks);
       const copyTo = new Set();
       let selected = this._blockAt(blocks, day === dayKey(new Date()) ? new Date().getHours() * 60 + new Date().getMinutes() : 8 * 60);
@@ -808,12 +988,12 @@
           const from = toMin(b.start), to = ends(i);
           const wide = to - from >= 210;
           const blk = h("button", {
-            class: `blk ${b.level} ${i === blocks.length - 1 ? "last" : ""}`,
-            style: `left:${from / 14.4}%;width:${(to - from) / 14.4}%`,
+            class: `blk ${i === blocks.length - 1 ? "last" : ""}`,
+            style: `left:${from / 14.4}%;width:${(to - from) / 14.4}%;${this._lvStyle(b.level)}`,
             "aria-pressed": String(i === selected),
-            "aria-label": `${b.start} bis ${fromMin(to)}, ${LEVEL_NAME[b.level]}`,
+            "aria-label": `${b.start} bis ${fromMin(to)}, ${this._lvName(b.level)}`,
             onclick: () => { selected = i; render(); },
-          }, wide ? h("b", { text: LEVEL_NAME[b.level] }) : null, wide ? `${fmtTemp(room.levels[b.level])}°` : null);
+          }, wide ? h("b", { text: this._lvName(b.level) }) : null, wide ? `${fmtTemp(room.levels[b.level])}°` : null);
           bar.append(blk);
         });
         for (let i = 1; i < blocks.length; i++) bar.append(handle(i));
@@ -887,14 +1067,14 @@
             h("button", { class: "round", "aria-label": "Beginn 15 Minuten später", onclick: () => shift(15) }, svgIcon(ICON.plus)));
         detail.replaceChildren(
           h("div", { class: "detail-time" }, startEl, h("span", { text: `bis ${fromMin(to) === "24:00" ? "24:00" : fromMin(to)}` })),
-          h("div", { class: "levels" }, LEVELS.map((l) => h("button", {
-            class: l, "aria-pressed": String(b.level === l),
+          h("div", { class: "levels" }, ids.map((l) => h("button", {
+            style: this._lvStyle(l), "aria-pressed": String(b.level === l),
             onclick: () => { b.level = l; render(); },
-          }, LEVEL_NAME[l], h("span", { text: `${fmtTemp(room.levels[l])}°` })))),
+          }, this._lvName(l), h("span", { text: `${fmtTemp(room.levels[l])}°` })))),
           h("div", { class: "detail-actions" },
             h("button", { class: "btn", disabled: to - from < 30, onclick: () => {
               const mid = Math.round((from + (to - from) / 2) / 15) * 15;
-              const other = LEVELS.find((l) => l !== b.level && (i + 1 >= blocks.length || blocks[i + 1].level !== l)) || LEVELS.find((l) => l !== b.level);
+              const other = ids.find((l) => l !== b.level && (i + 1 >= blocks.length || blocks[i + 1].level !== l)) || ids.find((l) => l !== b.level) || b.level;
               blocks.splice(i + 1, 0, { start: fromMin(mid), level: other });
               selected = i + 1;
               render();
@@ -925,19 +1105,19 @@
       };
 
       const save = h("button", { class: "btn primary", onclick: async (e) => {
-        const week = clone(room.week);
+        const week = clone(this._week(roomId));
         const merged = [];
         for (const b of blocks) if (!merged.length || merged[merged.length - 1].level !== b.level) merged.push({ ...b });
         week[day] = merged;
         for (const dd of copyTo) week[dd] = clone(merged);
-        await this._call({ type: "heizplan/room/save", room: { ...room, week } }, e.currentTarget);
+        await this._call({ type: "heizplan/week/save", plan_id: plan.id, room_id: room.id, week }, e.currentTarget);
         this._closeSheet();
         this._toast(copyTo.size ? `Gespeichert, auch für ${[...copyTo].map((x) => DAY_SHORT[x]).join(", ")}` : "Gespeichert");
       } }, "Speichern");
 
       render();
       this._openSheet({
-        title: `${DAY_LONG[day]}: ${room.name}`,
+        title: this._data.plans.length > 1 ? `${DAY_LONG[day]}: ${room.name} (${plan.name})` : `${DAY_LONG[day]}: ${room.name}`,
         guard: () => JSON.stringify(blocks) !== initial || copyTo.size > 0,
         body: [
           h("p", { class: "hint", text: "Block antippen und Stufe wählen. Die schwarzen Striche zwischen den Blöcken lassen sich ziehen." }),

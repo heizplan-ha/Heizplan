@@ -24,7 +24,15 @@ from .const import SIGNAL_UPDATE, STORAGE_KEY, STORAGE_VERSION, TICK_SECONDS
 
 _LOGGER = logging.getLogger(__name__)
 
-RESEND_AFTER = timedelta(minutes=5)
+RESEND_AFTER = timedelta(minutes=2)
+# Verspätete Rückmeldungen eigener Befehle (Zigbee-Thermostate melden teils Minuten später)
+ECHO_WINDOW = timedelta(minutes=15)
+
+
+def json_copy(value: Any) -> Any:
+    import copy
+
+    return copy.deepcopy(value)
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -38,6 +46,7 @@ class HeizplanEngine:
         self.data: dict[str, Any] = {}
         self.status: dict[str, dict[str, Any]] = {}
         self._sent: dict[str, tuple[float, datetime]] = {}
+        self._recent: dict[str, list[tuple[float, datetime]]] = {}
         self._own_contexts: deque[str] = deque(maxlen=100)
         self._unsub_state = None
         self._unsub_tick = None
@@ -48,9 +57,13 @@ class HeizplanEngine:
         stored = await self.store.async_load() or {}
         settings = dict(logic.DEFAULT_SETTINGS)
         settings.update(stored.get("settings", {}))
+        migrated = logic.migrate(stored)
         self.data = {
             "settings": settings,
-            "rooms": stored.get("rooms", []),
+            "levels": migrated["levels"],
+            "plans": migrated["plans"],
+            "active_plan": migrated["active_plan"],
+            "rooms": migrated["rooms"],
             "mode": logic.normalize_mode(stored.get("mode"), settings),
             "overrides": stored.get("overrides", {}),
         }
@@ -127,14 +140,16 @@ class HeizplanEngine:
             return
         if context.id in self._own_contexts or (context.parent_id and context.parent_id in self._own_contexts):
             return
-        sent = self._sent.get(room["id"])
-        if sent and abs(sent[0] - float(new_t)) < 0.05:
+        now = dt_util.now()
+        recent = [x for x in self._recent.get(room["id"], []) if now - x[1] < ECHO_WINDOW]
+        self._recent[room["id"]] = recent
+        if any(abs(t - float(new_t)) < 0.05 for t, _ in recent):
+            # Rückmeldung auf einen eigenen (evtl. älteren) Befehl, keine Hand-Änderung
             return
         status = self.status.get(room["id"], {})
         if status.get("kind") in ("window", "away"):
             # Diese Zustände haben Vorrang, die Steuerung stellt gleich zurück.
             return
-        now = dt_util.now()
         hours = float(self.data["settings"]["manual_hours"])
         self.data["overrides"][room["id"]] = {
             "kind": "manual",
@@ -190,6 +205,7 @@ class HeizplanEngine:
         window_open = self._window_open(room, now)
         desired = logic.desired_state(
             room,
+            self.week_for(room["id"]),
             self.data["settings"],
             self.data["mode"],
             self.data["overrides"].get(room["id"]),
@@ -238,6 +254,7 @@ class HeizplanEngine:
         context = Context()
         self._own_contexts.append(context.id)
         self._sent[room["id"]] = (temp, now)
+        self._recent.setdefault(room["id"], []).append((temp, now))
         _LOGGER.debug("%s: setze %s °C", room.get("name"), temp)
         self.hass.async_create_task(
             self.hass.services.async_call(
@@ -250,6 +267,30 @@ class HeizplanEngine:
         )
 
     # -------------------------------------------------------------- Aktionen
+    def level_ids(self) -> list[str]:
+        return [l["id"] for l in self.data["levels"]]
+
+    def get_plan(self, plan_id: str) -> dict[str, Any]:
+        for plan in self.data["plans"]:
+            if plan["id"] == plan_id:
+                return plan
+        raise KeyError(plan_id)
+
+    def week_for(self, room_id: str, plan_id: str | None = None) -> dict[str, Any]:
+        plan = self.get_plan(plan_id or self.data["active_plan"])
+        week = plan["weeks"].get(room_id)
+        if week is None:
+            week = logic.default_week(self.level_ids())
+            plan["weeks"][room_id] = week
+        return week
+
+    def _changed(self, resubscribe: bool = False) -> None:
+        self._save()
+        if resubscribe:
+            self._resubscribe()
+        self.async_evaluate()
+        async_dispatcher_send(self.hass, SIGNAL_UPDATE)
+
     def get_room(self, room_id: str) -> dict[str, Any]:
         for room in self.data["rooms"]:
             if room["id"] == room_id:
@@ -257,34 +298,112 @@ class HeizplanEngine:
         raise KeyError(room_id)
 
     def save_room(self, room: dict[str, Any]) -> dict[str, Any]:
+        ids = self.level_ids()
+        existing = next((r for r in self.data["rooms"] if r["id"] == room.get("id")), None)
+        base = existing["levels"] if existing else (self.data["rooms"][0]["levels"] if self.data["rooms"] else logic.DEFAULT_LEVELS)
+        given = room.get("levels") or {}
         clean = {
             "id": room.get("id") or uuid.uuid4().hex[:8],
             "name": str(room.get("name") or "Raum").strip()[:40],
             "climate": room["climate"],
             "windows": list(dict.fromkeys(room.get("windows", []))),
-            "levels": {k: float(room["levels"][k]) for k in logic.LEVELS},
-            "week": logic.normalize_week(room["week"]) if room.get("week") else logic.default_week(),
+            "levels": {k: float(given.get(k, base.get(k, logic.level_temp({"levels": base}, k)))) for k in ids},
         }
-        for i, existing in enumerate(self.data["rooms"]):
-            if existing["id"] == clean["id"]:
-                self.data["rooms"][i] = clean
-                break
+        if existing:
+            self.data["rooms"][self.data["rooms"].index(existing)] = clean
         else:
             self.data["rooms"].append(clean)
-        self._save()
-        self._resubscribe()
-        self.async_evaluate()
-        async_dispatcher_send(self.hass, SIGNAL_UPDATE)
+            for plan in self.data["plans"]:
+                first = next(iter(plan["weeks"].values()), None)
+                plan["weeks"][clean["id"]] = json_copy(first) if first else logic.default_week(ids)
+        self._changed(resubscribe=True)
         return clean
+
+    def save_week(self, plan_id: str, room_id: str, week: dict[str, Any]) -> None:
+        self.get_room(room_id)
+        plan = self.get_plan(plan_id)
+        plan["weeks"][room_id] = logic.normalize_week(week, self.level_ids())
+        self._changed()
 
     def delete_room(self, room_id: str) -> None:
         self.data["rooms"] = [r for r in self.data["rooms"] if r["id"] != room_id]
+        for plan in self.data["plans"]:
+            plan["weeks"].pop(room_id, None)
         self.data["overrides"].pop(room_id, None)
         self._sent.pop(room_id, None)
-        self._save()
-        self._resubscribe()
-        self.async_evaluate()
-        async_dispatcher_send(self.hass, SIGNAL_UPDATE)
+        self._changed(resubscribe=True)
+
+    # ---- Stufen
+    def save_levels(self, levels: list[dict[str, Any]], replace: dict[str, str]) -> None:
+        if not 1 <= len(levels) <= logic.MAX_LEVELS:
+            raise ValueError(f"Es sind 1 bis {logic.MAX_LEVELS} Stufen möglich")
+        old_ids = self.level_ids()
+        new_levels = []
+        names = set()
+        for item in levels:
+            name = str(item.get("name") or "").strip()[:20]
+            if not name:
+                raise ValueError("Jede Stufe braucht einen Namen")
+            if name.lower() in names:
+                raise ValueError(f"Den Namen „{name}“ gibt es doppelt")
+            names.add(name.lower())
+            color = item.get("color") if item.get("color") in logic.PALETTE else "grau"
+            lid = item.get("id") if item.get("id") in old_ids else "s" + uuid.uuid4().hex[:6]
+            new_levels.append({"id": lid, "name": name, "color": color})
+        new_ids = [l["id"] for l in new_levels]
+        removed = [i for i in old_ids if i not in new_ids]
+        mapping = {}
+        for rid in removed:
+            target = replace.get(rid)
+            if target not in new_ids:
+                raise ValueError("Für jede gelöschte Stufe muss eine Ersatz-Stufe gewählt werden")
+            mapping[rid] = target
+        for plan in self.data["plans"]:
+            for room_id, week in plan["weeks"].items():
+                plan["weeks"][room_id] = logic.replace_level(week, mapping, new_ids)
+        for room in self.data["rooms"]:
+            temps = room["levels"]
+            for lid in new_ids:
+                if lid not in temps:
+                    temps[lid] = logic.level_temp(room, "eco")
+            for rid in removed:
+                temps.pop(rid, None)
+        self.data["levels"] = new_levels
+        self._changed()
+
+    # ---- Pläne
+    def create_plan(self, name: str, copy_from: str | None) -> dict[str, Any]:
+        name = name.strip()[:30]
+        if not name:
+            raise ValueError("Der Plan braucht einen Namen")
+        if any(p["name"].lower() == name.lower() for p in self.data["plans"]):
+            raise ValueError(f"Einen Plan „{name}“ gibt es schon")
+        source = self.get_plan(copy_from) if copy_from else self.get_plan(self.data["active_plan"])
+        plan = {"id": "p" + uuid.uuid4().hex[:6], "name": name, "weeks": json_copy(source["weeks"])}
+        self.data["plans"].append(plan)
+        self._changed()
+        return plan
+
+    def rename_plan(self, plan_id: str, name: str) -> None:
+        name = name.strip()[:30]
+        if not name:
+            raise ValueError("Der Plan braucht einen Namen")
+        if any(p["name"].lower() == name.lower() and p["id"] != plan_id for p in self.data["plans"]):
+            raise ValueError(f"Einen Plan „{name}“ gibt es schon")
+        self.get_plan(plan_id)["name"] = name
+        self._changed()
+
+    def delete_plan(self, plan_id: str) -> None:
+        if plan_id == self.data["active_plan"]:
+            raise ValueError("Der aktive Plan kann nicht gelöscht werden")
+        self.get_plan(plan_id)
+        self.data["plans"] = [p for p in self.data["plans"] if p["id"] != plan_id]
+        self._changed()
+
+    def activate_plan(self, plan_id: str) -> None:
+        self.get_plan(plan_id)
+        self.data["active_plan"] = plan_id
+        self._changed()
 
     def set_mode(self, mode_type: str, until: datetime | None, temp: float | None = None) -> None:
         if mode_type not in logic.MODES:
@@ -333,6 +452,10 @@ class HeizplanEngine:
             "settings": self.data["settings"],
             "mode": self.data["mode"],
             "rooms": self.data["rooms"],
+            "levels": self.data["levels"],
+            "plans": self.data["plans"],
+            "active_plan": self.data["active_plan"],
+            "palette": logic.PALETTE,
             "overrides": self.data["overrides"],
             "status": self.status,
         }

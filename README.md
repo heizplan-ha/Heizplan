@@ -4,7 +4,8 @@ Wochenpläne für Heizkörperthermostate, ähnlich wie bei Netatmo. Die Oberflä
 
 - **Wochenübersicht pro Raum:** 7 farbige Balken (Mo–So) in drei Stufen: Komfort, Eco und Nacht
 - **Tag bearbeiten:** Block antippen und Stufe wählen, die Grenzen zwischen den Blöcken mit dem Finger ziehen (15-Minuten-Raster), den Tag auf andere Tage übertragen
-- **Stufen pro Raum:** oben auf der Seite eine Karte mit Komfort, Eco und Nacht, darin die Temperatur jedes Raums, z. B. Komfort im Bad 22 °C, im Schlafzimmer 19 °C
+- **Stufen frei festlegen:** bis zu 6 Stufen mit Name und Farbe (anfangs Komfort, Eco, Nacht); die Temperatur jeder Stufe stellst du pro Raum in der Stufen-Karte ein
+- **Mehrere Pläne:** z. B. „Normal“, „HomeOffice“, „Living“; jeder Plan enthält die Wochenpläne aller Räume. Pläne lassen sich ansehen und bearbeiten, ohne sie zu aktivieren
 - **Abwesend:** alle Räume auf eine Temperatur (7 °C als Frostschutz), bis auf Weiteres, für eine Dauer oder bis zu einem Zeitpunkt
 - **Boost:** einen Raum für 30 Minuten bis 3 Stunden wärmer stellen
 - **Hand-Änderung:** Wer am Thermostat dreht, bekommt diese Temperatur für 2 Stunden (einstellbar), danach gilt wieder der Plan
