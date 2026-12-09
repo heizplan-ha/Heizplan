@@ -1,0 +1,188 @@
+"""Reine Heizplan-Logik ohne Home-Assistant-Abhängigkeiten (gut testbar).
+
+Datenmodell
+-----------
+Wochenplan: {"mon": [{"start": "00:00", "level": "nacht"}, ...], ... "sun": [...]}
+Jeder Tag beginnt mit einem Block um 00:00. Ein Block gilt bis zum Start des nächsten,
+der letzte bis Mitternacht.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import Any
+
+DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+LEVELS = ["komfort", "eco", "nacht"]
+
+DEFAULT_LEVELS = {"komfort": 21.0, "eco": 18.0, "nacht": 17.0}
+
+DEFAULT_SETTINGS = {
+    "away_temp": 16.0,
+    "frost_temp": 7.0,
+    "manual_hours": 2.0,
+    "window_delay": 60,
+}
+
+MODES = ["plan", "away", "vacation", "frost"]
+
+
+def default_day(weekend: bool) -> list[dict[str, str]]:
+    if weekend:
+        return [
+            {"start": "00:00", "level": "nacht"},
+            {"start": "08:00", "level": "komfort"},
+            {"start": "22:30", "level": "nacht"},
+        ]
+    return [
+        {"start": "00:00", "level": "nacht"},
+        {"start": "06:00", "level": "komfort"},
+        {"start": "08:00", "level": "eco"},
+        {"start": "17:00", "level": "komfort"},
+        {"start": "22:00", "level": "nacht"},
+    ]
+
+
+def default_week() -> dict[str, list[dict[str, str]]]:
+    return {day: default_day(day in ("sat", "sun")) for day in DAYS}
+
+
+def to_minutes(hhmm: str) -> int:
+    h, m = hhmm.split(":")
+    value = int(h) * 60 + int(m)
+    if not 0 <= value < 24 * 60:
+        raise ValueError(f"Ungültige Uhrzeit: {hhmm}")
+    return value
+
+
+def from_minutes(minutes: int) -> str:
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def normalize_day(blocks: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Prüft und bereinigt einen Tag: sortiert, 15-Minuten-Raster, Start 00:00,
+    aufeinanderfolgende gleiche Stufen zusammengefasst."""
+    if not blocks:
+        raise ValueError("Ein Tag braucht mindestens einen Block")
+    items = []
+    for block in blocks:
+        level = block.get("level")
+        if level not in LEVELS:
+            raise ValueError(f"Unbekannte Stufe: {level}")
+        minutes = to_minutes(str(block.get("start")))
+        if minutes % 15:
+            raise ValueError("Zeiten müssen im 15-Minuten-Raster liegen")
+        items.append((minutes, level))
+    items.sort()
+    if items[0][0] != 0:
+        raise ValueError("Der erste Block muss um 00:00 beginnen")
+    result: list[dict[str, str]] = []
+    last_minutes = None
+    for minutes, level in items:
+        if minutes == last_minutes:
+            raise ValueError("Zwei Blöcke beginnen zur selben Zeit")
+        last_minutes = minutes
+        if result and result[-1]["level"] == level:
+            continue
+        result.append({"start": from_minutes(minutes), "level": level})
+    return result
+
+
+def normalize_week(week: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
+    return {day: normalize_day(week[day]) for day in DAYS}
+
+
+def level_at(week: dict[str, list[dict[str, str]]], now: datetime) -> tuple[str, datetime]:
+    """Stufe, die zum Zeitpunkt gilt, und Zeitpunkt des nächsten Wechsels."""
+    day = DAYS[now.weekday()]
+    minute = now.hour * 60 + now.minute
+    blocks = week[day]
+    level = blocks[0]["level"]
+    next_change = None
+    for block in blocks:
+        start = to_minutes(block["start"])
+        if start <= minute:
+            level = block["level"]
+        else:
+            next_change = start
+            break
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if next_change is not None:
+        return level, midnight + timedelta(minutes=next_change)
+    # Bis Mitternacht oder weiter, wenn der nächste Tag mit derselben Stufe beginnt
+    nxt = midnight + timedelta(days=1)
+    for _ in range(7):
+        nday = week[DAYS[nxt.weekday()]]
+        if nday[0]["level"] != level:
+            return level, nxt
+        if len(nday) > 1:
+            return level, nxt + timedelta(minutes=to_minutes(nday[1]["start"]))
+        nxt += timedelta(days=1)
+    return level, nxt
+
+
+def round_step(value: float, step: float) -> float:
+    if step <= 0:
+        step = 0.5
+    return round(round(value / step) * step, 2)
+
+
+def parse_dt(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    return datetime.fromisoformat(value)
+
+
+def desired_state(
+    room: dict[str, Any],
+    settings: dict[str, Any],
+    mode: dict[str, Any],
+    override: dict[str, Any] | None,
+    window_open: bool,
+    off_temp: float,
+    now: datetime,
+) -> dict[str, Any]:
+    """Was soll im Raum gerade gelten? Vorrang:
+    Fenster > Frostschutz > Abwesend/Urlaub > Boost > Hand-Änderung > Wochenplan."""
+    level, next_change = level_at(room["week"], now)
+    plan = {
+        "kind": "plan",
+        "temp": float(room["levels"][level]),
+        "level": level,
+        "until": next_change,
+    }
+    if window_open:
+        return {"kind": "window", "temp": float(off_temp), "level": None, "until": None, "plan": plan}
+    mtype = mode.get("type", "plan")
+    if mtype == "frost":
+        return {"kind": "frost", "temp": float(settings["frost_temp"]), "level": None, "until": None, "plan": plan}
+    if mtype in ("away", "vacation"):
+        until = parse_dt(mode.get("until"))
+        if mtype == "away" or (until and until > now):
+            return {"kind": mtype, "temp": float(settings["away_temp"]), "level": None, "until": until, "plan": plan}
+    if override:
+        until = parse_dt(override.get("until"))
+        if until and until > now:
+            return {
+                "kind": override["kind"],
+                "temp": float(override["temp"]),
+                "level": None,
+                "until": until,
+                "plan": plan,
+            }
+    plan["plan"] = plan.copy()
+    return plan
+
+
+def mode_expired(mode: dict[str, Any], now: datetime) -> bool:
+    if mode.get("type") != "vacation":
+        return False
+    until = parse_dt(mode.get("until"))
+    return until is None or until <= now
+
+
+def override_expired(override: dict[str, Any] | None, now: datetime) -> bool:
+    if not override:
+        return False
+    until = parse_dt(override.get("until"))
+    return until is None or until <= now

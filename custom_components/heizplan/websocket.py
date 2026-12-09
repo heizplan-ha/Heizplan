@@ -1,0 +1,149 @@
+"""WebSocket-Befehle für die Seite „Heizung“."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.util import dt as dt_util
+
+from . import logic
+from .const import DOMAIN, SIGNAL_UPDATE
+
+TEMP = vol.All(vol.Coerce(float), vol.Range(min=5, max=30))
+
+BLOCK = vol.Schema({vol.Required("start"): str, vol.Required("level"): vol.In(logic.LEVELS)})
+ROOM = vol.Schema(
+    {
+        vol.Optional("id"): vol.Any(None, str),
+        vol.Required("name"): str,
+        vol.Required("climate"): cv.entity_domain("climate"),
+        vol.Optional("windows", default=[]): [cv.entity_domain("binary_sensor")],
+        vol.Required("levels"): {vol.Required(k): TEMP for k in logic.LEVELS},
+        vol.Optional("week"): vol.Any(None, {vol.Required(d): [BLOCK] for d in logic.DAYS}),
+    }
+)
+
+
+def _engine(hass: HomeAssistant):
+    return hass.data[DOMAIN]
+
+
+def _state(hass: HomeAssistant) -> dict[str, Any]:
+    engine = _engine(hass)
+    snap = engine.snapshot()
+    snap["version"] = hass.data.get(f"{DOMAIN}_version", "?")
+    snap["now"] = dt_util.now().isoformat()
+    return snap
+
+
+@callback
+def async_register(hass: HomeAssistant) -> None:
+    for handler in (
+        ws_subscribe,
+        ws_save_room,
+        ws_delete_room,
+        ws_set_mode,
+        ws_boost,
+        ws_resume,
+        ws_settings,
+    ):
+        websocket_api.async_register_command(hass, handler)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "heizplan/subscribe"})
+@callback
+def ws_subscribe(hass, connection, msg):
+    @callback
+    def forward() -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], _state(hass)))
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_UPDATE, forward)
+    connection.send_result(msg["id"])
+    forward()
+
+
+def _guard(connection, msg, func):
+    try:
+        result = func()
+    except (ValueError, KeyError) as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "heizplan/room/save", vol.Required("room"): ROOM})
+@websocket_api.require_admin
+@callback
+def ws_save_room(hass, connection, msg):
+    _guard(connection, msg, lambda: _engine(hass).save_room(msg["room"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "heizplan/room/delete", vol.Required("room_id"): str})
+@websocket_api.require_admin
+@callback
+def ws_delete_room(hass, connection, msg):
+    _guard(connection, msg, lambda: _engine(hass).delete_room(msg["room_id"]))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "heizplan/mode",
+        vol.Required("mode"): vol.In(logic.MODES),
+        vol.Optional("until"): vol.Any(None, str),
+    }
+)
+@callback
+def ws_set_mode(hass, connection, msg):
+    def run():
+        until = None
+        if msg.get("until"):
+            until = dt_util.parse_datetime(msg["until"])
+            if until is None:
+                raise ValueError("Ungültiges Datum")
+            if until.tzinfo is None:
+                until = until.replace(tzinfo=dt_util.get_default_time_zone())
+        _engine(hass).set_mode(msg["mode"], until)
+
+    _guard(connection, msg, run)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "heizplan/boost",
+        vol.Required("room_id"): str,
+        vol.Required("minutes"): vol.All(vol.Coerce(int), vol.Range(min=15, max=24 * 60)),
+        vol.Required("temp"): TEMP,
+    }
+)
+@callback
+def ws_boost(hass, connection, msg):
+    _guard(connection, msg, lambda: _engine(hass).boost(msg["room_id"], msg["minutes"], msg["temp"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "heizplan/resume", vol.Required("room_id"): str})
+@callback
+def ws_resume(hass, connection, msg):
+    _guard(connection, msg, lambda: _engine(hass).resume(msg["room_id"]))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "heizplan/settings",
+        vol.Required("settings"): {
+            vol.Optional("away_temp"): TEMP,
+            vol.Optional("frost_temp"): TEMP,
+            vol.Optional("manual_hours"): vol.All(vol.Coerce(float), vol.Range(min=0.25, max=24)),
+            vol.Optional("window_delay"): vol.All(vol.Coerce(int), vol.Range(min=0, max=1800)),
+        },
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_settings(hass, connection, msg):
+    _guard(connection, msg, lambda: _engine(hass).save_settings(msg["settings"]))

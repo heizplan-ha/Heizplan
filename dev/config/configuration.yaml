@@ -1,0 +1,94 @@
+# Test-HA für Heizplan (nur Entwicklung, nicht dein echtes HA)
+homeassistant:
+  name: Heizplan-Test
+  time_zone: Europe/Berlin
+  country: DE
+  language: de
+  unit_system: metric
+  latitude: 50.0
+  longitude: 10.0
+  elevation: 100
+
+frontend:
+config:
+http:
+  server_port: 8199
+logger:
+  default: warning
+  logs:
+    custom_components.heizplan: debug
+
+input_boolean:
+  heizer_bad:
+  heizer_schlafzimmer:
+  heizer_wohnzimmer:
+  fenster_bad_links:
+    name: Fenster Bad links
+  fenster_bad_rechts:
+    name: Fenster Bad rechts
+  fenster_schlafzimmer:
+    name: Fenster Schlafzimmer
+  fenster_wohnzimmer:
+    name: Fenster Wohnzimmer
+
+input_number:
+  temp_bad: {min: 5, max: 30, step: 0.1, initial: 19.3}
+  temp_schlafzimmer: {min: 5, max: 30, step: 0.1, initial: 17.8}
+  temp_wohnzimmer: {min: 5, max: 30, step: 0.1, initial: 20.6}
+
+template:
+  - sensor:
+      - name: Raum Bad
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state: "{{ states('input_number.temp_bad') }}"
+      - name: Raum Schlafzimmer
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state: "{{ states('input_number.temp_schlafzimmer') }}"
+      - name: Raum Wohnzimmer
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state: "{{ states('input_number.temp_wohnzimmer') }}"
+  - binary_sensor:
+      - name: Fenster Bad links
+        device_class: window
+        state: "{{ is_state('input_boolean.fenster_bad_links', 'on') }}"
+      - name: Fenster Bad rechts
+        device_class: window
+        state: "{{ is_state('input_boolean.fenster_bad_rechts', 'on') }}"
+      - name: Fenster Schlafzimmer
+        device_class: window
+        state: "{{ is_state('input_boolean.fenster_schlafzimmer', 'on') }}"
+      - name: Fenster Wohnzimmer
+        device_class: window
+        state: "{{ is_state('input_boolean.fenster_wohnzimmer', 'on') }}"
+
+climate:
+  - platform: generic_thermostat
+    name: Heizung Bad
+    heater: input_boolean.heizer_bad
+    target_sensor: sensor.raum_bad
+    min_temp: 5
+    max_temp: 30
+    target_temp: 18
+    target_temp_step: 0.5
+    initial_hvac_mode: heat
+  - platform: generic_thermostat
+    name: Heizung Schlafzimmer
+    heater: input_boolean.heizer_schlafzimmer
+    target_sensor: sensor.raum_schlafzimmer
+    min_temp: 5
+    max_temp: 30
+    target_temp: 18
+    target_temp_step: 0.5
+    initial_hvac_mode: heat
+  - platform: generic_thermostat
+    name: Heizung Wohnzimmer
+    heater: input_boolean.heizer_wohnzimmer
+    target_sensor: sensor.raum_wohnzimmer
+    min_temp: 5
+    max_temp: 30
+    target_temp: 18
+    target_temp_step: 0.5
+    initial_hvac_mode: heat

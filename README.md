@@ -1,0 +1,33 @@
+# Heizplan für Home Assistant
+
+Wochenpläne für Heizkörperthermostate, ähnlich wie bei Netatmo. Die Oberfläche ist auf Deutsch und hat in Home Assistant eine eigene Seite „Heizung“ in der Seitenleiste.
+
+- **Wochenübersicht pro Raum:** 7 farbige Balken (Mo–So) in drei Stufen: Komfort, Eco und Nacht
+- **Tag bearbeiten:** Block antippen und Stufe wählen, die Grenzen zwischen den Blöcken mit dem Finger ziehen (15-Minuten-Raster), den Tag auf andere Tage übertragen
+- **Stufen pro Raum:** z. B. Komfort im Bad 22 °C, im Schlafzimmer 19 °C
+- **Abwesend** und **Urlaub bis Datum**: alle Räume auf eine gemeinsame Abwesend-Temperatur
+- **Frostschutz:** alle Räume auf 7 °C
+- **Boost:** einen Raum für 30 Minuten bis 3 Stunden wärmer stellen
+- **Hand-Änderung:** Wer am Thermostat dreht, bekommt diese Temperatur für 2 Stunden (einstellbar), danach gilt wieder der Plan
+- **Fenster offen:** Ist ein zugeordneter Fensterkontakt länger als 60 Sekunden offen, geht die Heizung im Raum aus
+
+Vorrang, wenn mehreres gleichzeitig gilt: Fenster offen, dann Frostschutz, dann Abwesend/Urlaub, dann Boost oder Hand-Änderung (die jüngere gilt), zuletzt der Wochenplan.
+
+Alles läuft lokal in Home Assistant, ohne Cloud. Gespeichert wird in `.storage/heizplan`.
+
+## Installation
+
+1. Einstellungen → Marketplace → **Add from link** → `https://github.com/heizplan-ha/Heizplan`, Typ **Integration** → Install.
+2. Home Assistant neu starten.
+3. Einstellungen → Geräte & Dienste → Integration hinzufügen → **Heizplan**.
+4. Links in der Seitenleiste erscheint **Heizung**. Dort die Räume anlegen.
+
+Am Thermostat selbst muss ein eigener Zeitplan ausgeschaltet sein (bei Bosch: Betriebsmodus „Manuell“), sonst stellt das Thermostat seine eigenen Temperaturen ein.
+
+## Entwicklung
+
+```bash
+uv venv --python 3.14 .venv && uv pip install --python .venv/bin/python homeassistant pytest
+.venv/bin/python -m pytest -q tests          # Plan-Logik
+.venv/bin/hass -c dev/config                 # Test-HA auf Port 8199 mit nachgebildeten Thermostaten und Fenstern
+```

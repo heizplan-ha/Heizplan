@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Heizplan einrichten",
+        "description": "Nach dem Einrichten erscheint links in der Seitenleiste „Heizung“. Dort legst du Räume, Wochenpläne und Fenster an."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Heizplan ist bereits eingerichtet."
+    }
+  }
+}

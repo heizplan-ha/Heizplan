@@ -1,0 +1,14 @@
+{
+  "domain": "heizplan",
+  "name": "Heizplan",
+  "codeowners": ["@heizplan-ha"],
+  "config_flow": true,
+  "dependencies": ["http", "frontend", "panel_custom", "websocket_api"],
+  "documentation": "https://github.com/heizplan-ha/Heizplan",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/heizplan-ha/Heizplan/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}
