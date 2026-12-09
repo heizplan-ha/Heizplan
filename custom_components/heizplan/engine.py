@@ -441,6 +441,17 @@ class HeizplanEngine:
         self.async_evaluate()
         async_dispatcher_send(self.hass, SIGNAL_UPDATE)
 
+    def set_manual(self, room_id: str, temp: float) -> None:
+        """Temperatur von Hand (aus der Oberfläche); gilt die eingestellte Dauer."""
+        self.get_room(room_id)
+        hours = float(self.data["settings"]["manual_hours"])
+        self.data["overrides"][room_id] = {
+            "kind": "manual",
+            "temp": float(temp),
+            "until": _iso(dt_util.now() + timedelta(hours=hours)),
+        }
+        self._changed()
+
     def resume(self, room_id: str) -> None:
         self.data["overrides"].pop(room_id, None)
         self._sent.pop(room_id, None)

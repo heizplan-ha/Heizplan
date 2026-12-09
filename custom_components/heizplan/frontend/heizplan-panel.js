@@ -64,6 +64,7 @@
     window: "M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m0 2v7h5V4H6m7 0v7h5V4h-5m-7 9v7h5v-7H6m7 0v7h5v-7h-5z",
     minus: "M19 13H5v-2h14z",
     plus: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z",
+    back: "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z",
     away: "M9 3h6a2 2 0 0 1 2 2v2h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2V5a2 2 0 0 1 2-2m0 2v2h6V5H9M5 9v9h14V9H5m4 2h2v5H9v-5m4 0h2v5h-2v-5z",
     trash: "M9 3v1H4v2h1v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6h1V4h-5V3H9m-2 3h10v13H7V6m2 2v9h2V8H9m4 0v9h2V8h-2z",
   };
@@ -146,6 +147,32 @@
   .plan-tab svg, .plan-edit svg { width: 18px; height: 18px; fill: currentColor; }
   .plan-edit { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; background: none; display: grid; place-items: center; color: var(--hp-muted); }
   .plan-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--hp-text) 6%, var(--hp-surface)); font-size: 14px; line-height: 1.4; }
+  .setup-btn { color: var(--app-header-text-color, var(--hp-text)); font-size: 14px; }
+  .mode-bar.home-away { padding: 0; }
+  .btn.away-btn.wide { width: 100%; justify-content: center; min-height: 56px; font-size: 16px; border-radius: 14px; }
+  .switch { display: flex; gap: 4px; margin-top: 12px; padding: 4px; border-radius: 14px; background: color-mix(in srgb, var(--hp-text) 7%, var(--hp-surface)); overflow-x: auto; scrollbar-width: none; }
+  .switch .sw { flex: 1 0 auto; border: 0; background: none; border-radius: 10px; min-height: 44px; padding: 0 14px; font-size: 15px; color: var(--hp-muted); }
+  .switch .sw[aria-checked="true"] { background: var(--hp-text); color: var(--hp-surface); font-weight: 500; }
+  .room.home { padding: 18px 0 16px; }
+  .home-grid { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+  .home-left .room-name { margin-bottom: 2px; }
+  .home-set { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+  .set-lbl { font-size: 12px; color: var(--hp-muted); }
+  .set-ctrl { display: flex; align-items: center; gap: 6px; }
+  .set-val { min-width: 62px; text-align: center; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .round.big { width: 48px; height: 48px; }
+  .round.big svg { width: 22px; height: 22px; }
+  .room.home .stack { margin-top: 8px; }
+  .room-extra { min-height: 0; }
+  .back-plan { padding-left: 0; color: var(--hp-text); min-height: 40px; text-decoration: underline; text-underline-offset: 3px; }
+  .strip { position: relative; height: 10px; border-radius: 5px; overflow: hidden; background: var(--hp-off); margin-top: 12px; transition: opacity .2s; }
+  .strip.paused { opacity: .38; }
+  .strip .now { top: 0; bottom: 0; }
+  .setup-h { font-size: 18px; font-weight: 500; margin: 28px 0 0; }
+  .room.setup { padding: 14px 0; }
+  .setup-row { display: flex; align-items: center; justify-content: space-between; }
+  .setup-row h3 { margin: 0; font-size: 16px; font-weight: 500; }
+  .setup-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
   .shared-week { margin-top: 14px; padding-bottom: 6px; border-bottom: 1px solid var(--hp-line); }
   .shared-week .legend { margin-bottom: 14px; }
   .own-note { margin: 0 0 6px; font-size: 13px; color: var(--hp-muted); }
@@ -377,11 +404,9 @@
       this._menuBtn = document.createElement("ha-menu-button");
       this._menuBtn.hass = this._hass;
       this._menuBtn.narrow = this._narrow;
-      const toolbar = h("div", { class: "toolbar" },
-        this._menuBtn,
-        h("h1", { text: "Heizung" }),
-        h("button", { class: "icon-btn", title: "Einstellungen", "aria-label": "Einstellungen", onclick: () => this._openSettings() }, svgIcon(ICON.gear)),
-      );
+      const toolbar = h("div", { class: "toolbar" });
+      this._toolbar = toolbar;
+      this._renderToolbar();
       this._main = h("main");
       root.append(toolbar, this._main);
       this._main.append(h("p", { class: "mode-note", text: "Lade Heizplan …" }));
@@ -393,9 +418,31 @@
       });
     }
 
+    _renderToolbar() {
+      if (!this._toolbar) return;
+      if (this._view === "setup") {
+        this._toolbar.replaceChildren(
+          h("button", { class: "icon-btn", "aria-label": "Zurück", onclick: () => this._show("home") }, svgIcon(ICON.back)),
+          h("h1", { text: "Einrichten" }));
+      } else {
+        this._toolbar.replaceChildren(
+          this._menuBtn,
+          h("h1", { text: "Heizung" }),
+          h("button", { class: "btn quiet setup-btn", onclick: () => this._show("setup") }, svgIcon(ICON.gear), "Einrichten"));
+      }
+    }
+
+    _show(view) {
+      this._view = view;
+      this._renderToolbar();
+      this._roomsKey = "";
+      this._onData(this._data);
+      this.scrollTop = 0;
+    }
+
     _onData(data) {
       this._data = data;
-      const key = JSON.stringify([data.rooms, data.settings, data.levels, data.plans, data.active_plan, this._viewPlan]);
+      const key = JSON.stringify([data.rooms, data.settings, data.levels, data.plans, data.active_plan, this._viewPlan, this._view]);
       if (key !== this._roomsKey || !this._built) {
         this._roomsKey = key;
         const scroll = this.scrollTop;
@@ -411,24 +458,94 @@
       const d = this._data;
       this._built = true;
       this._roomEls.clear();
+      this._shared = null;
       const main = this._main;
       main.replaceChildren();
+      if (this._view === "setup") this._buildSetup(main);
+      else this._buildHome(main);
+      main.append(h("footer", { text: `Heizplan ${d.version}` }));
+      this._updateStatus();
+    }
 
+    // ---- Startseite (Alltag)
+    _buildHome(main) {
+      const d = this._data;
       this._modeBar = h("div", { class: "mode-bar" });
       main.append(this._modeBar);
-      if (d.rooms.length) main.append(this._buildLevels(), this._buildPlans());
-
+      if (d.plans.length > 1) {
+        main.append(h("div", { class: "switch", role: "radiogroup", "aria-label": "Plan" },
+          d.plans.map((p) => h("button", {
+            class: "sw", role: "radio", "aria-checked": String(p.id === d.active_plan),
+            onclick: (e) => { if (p.id !== d.active_plan) this._call({ type: "heizplan/plan/activate", plan_id: p.id }, e.currentTarget); },
+          }, p.name))));
+      }
       if (!d.rooms.length) {
         main.append(h("div", { class: "empty" },
           h("h2", { text: "Noch kein Raum angelegt" }),
           h("p", { text: "Lege für jedes Thermostat einen Raum an. Du bekommst einen fertigen Wochenplan, den du danach anpasst." }),
           h("button", { class: "btn primary", onclick: () => this._openRoom(null) }, "Raum anlegen")));
-      } else {
-        for (const room of d.rooms) main.append(this._buildRoom(room));
-        main.append(h("button", { class: "btn add-room", onclick: () => this._openRoom(null) }, svgIcon(ICON.plus), "Raum hinzufügen"));
+        return;
       }
-      main.append(h("footer", { text: `Heizplan ${d.version}` }));
-      this._updateStatus();
+      for (const room of d.rooms) main.append(this._buildHomeRoom(room));
+    }
+
+    _activeWeek(roomId) {
+      const plan = this._plan(this._data.active_plan);
+      const room = this._data.rooms.find((r) => r.id === roomId);
+      if (room && room.own_week && plan.weeks[roomId]) return plan.weeks[roomId];
+      return plan.week || Object.values(plan.weeks || {})[0];
+    }
+
+    _buildHomeRoom(room) {
+      const els = { home: true };
+      els.now = h("div", { class: "temp-now" });
+      els.state = h("ul", { class: "stack", "aria-label": "Was gerade gilt" });
+      els.val = h("span", { class: "set-val" });
+      els.minus = h("button", { class: "round big", "aria-label": `${room.name} kühler`, onclick: () => this._nudge(room, -1) }, svgIcon(ICON.minus));
+      els.plus = h("button", { class: "round big", "aria-label": `${room.name} wärmer`, onclick: () => this._nudge(room, 1) }, svgIcon(ICON.plus));
+      els.extra = h("div", { class: "room-extra" });
+      const today = dayKey(new Date());
+      els.strip = h("div", { class: "strip", "aria-hidden": "true" });
+      for (const seg of this._segments(this._activeWeek(room.id)[today])) {
+        els.strip.append(h("div", { class: "seg", style: `left:${seg.from / 14.4}%;width:${(seg.to - seg.from) / 14.4}%;background:${this._lvCol(seg.level).bg}` }));
+      }
+      els.nowLine = h("div", { class: "now" });
+      els.strip.append(els.nowLine);
+      const section = h("section", { class: "room home" },
+        h("div", { class: "home-grid" },
+          h("div", { class: "home-left" }, h("h2", { class: "room-name", text: room.name }), els.now),
+          h("div", { class: "home-set" }, h("span", { class: "set-lbl", text: "Ziel" }), h("div", { class: "set-ctrl" }, els.minus, els.val, els.plus))),
+        els.state, els.extra, els.strip);
+      this._roomEls.set(room.id, els);
+      return section;
+    }
+
+    _nudge(room, dir) {
+      const els = this._roomEls.get(room.id);
+      const st = this._data.status[room.id] || {};
+      const climate = this._hass.states[room.climate];
+      const step = (climate && climate.attributes.target_temp_step) || 0.5;
+      const base = els.pending !== undefined ? els.pending : (st.desired !== undefined ? st.desired : 18);
+      els.pending = Math.min(30, Math.max(5, Math.round((base + dir * step) / step) * step));
+      els.val.textContent = `${fmtTemp(els.pending)}°`;
+      clearTimeout(els.timer);
+      els.timer = setTimeout(async () => {
+        const temp = els.pending;
+        try { await this._call({ type: "heizplan/manual", room_id: room.id, temp }); } catch (e) { /* Hinweis kommt über _call */ }
+        if (els.pending === temp) els.pending = undefined;
+        this._updateStatus();
+      }, 900);
+    }
+
+    // ---- Einrichten
+    _buildSetup(main) {
+      const d = this._data;
+      if (d.rooms.length) main.append(this._buildLevels(), this._buildPlans());
+      if (d.rooms.length) main.append(h("h2", { class: "setup-h", text: "Räume" }));
+      for (const room of d.rooms) main.append(this._buildRoom(room));
+      main.append(h("div", { class: "setup-actions" },
+        h("button", { class: "btn", onclick: () => this._openRoom(null) }, svgIcon(ICON.plus), "Raum hinzufügen"),
+        h("button", { class: "btn", onclick: () => this._openSettings() }, svgIcon(ICON.gear), "Weitere Einstellungen")));
     }
 
     _buildLevels() {
@@ -501,21 +618,14 @@
     }
 
     _buildRoom(room) {
-      const els = {};
-      els.state = h("ul", { class: "stack", "aria-label": "Was gerade gilt" });
-      els.now = h("div", { class: "temp-now" });
-      els.target = h("div", { class: "temp-target" });
-      els.actions = h("div", { class: "room-actions" });
+      const els = { home: false };
       els.own = room.own_week ? this._buildWeek(room.id) : null;
-      const section = h("section", { class: "room" },
-        h("div", { class: "room-head" },
-          h("h2", { class: "room-name", text: room.name }),
-          h("div", { class: "temps" }, els.now, els.target),
-          els.state),
-        els.actions,
+      const section = h("section", { class: "room setup" },
+        h("div", { class: "setup-row" },
+          h("h3", { class: "room-name", text: room.name }),
+          h("button", { class: "btn quiet", onclick: () => this._openRoom(room) }, svgIcon(ICON.edit), "Bearbeiten")),
         els.own ? [h("p", { class: "own-note", text: "Eigene Zeiten für diesen Raum" }), els.own.el] : null,
         h("div", { class: "legend" }, this._data.levels.map((l) => h("span", {}, h("i", { style: `background:${this._colors(l.color).bg}` }), `${l.name} ${fmtTemp(room.levels[l.id])}°`))));
-      els.section = section;
       this._roomEls.set(room.id, els);
       return section;
     }
@@ -531,33 +641,35 @@
     _updateStatus() {
       const d = this._data;
       if (!d || !this._built) return;
+      if (this._view === "setup") {
+        const activeView = this._viewed().id === d.active_plan;
+        this._nowLines(this._shared, activeView && d.mode.type === "away");
+        for (const room of d.rooms) {
+          const els = this._roomEls.get(room.id);
+          if (els && els.own) this._nowLines(els.own, false);
+        }
+        return;
+      }
       this._renderModeBar();
-
-      const activeView = this._viewed().id === d.active_plan;
-      this._nowLines(this._shared, activeView && d.mode.type === "away");
+      const now = new Date();
+      const pct = (now.getHours() * 60 + now.getMinutes()) / 14.4;
       for (const room of d.rooms) {
         const els = this._roomEls.get(room.id);
-        if (!els) continue;
+        if (!els || !els.home) continue;
         const st = d.status[room.id] || {};
         const climate = this._hass.states[room.climate];
         const current = climate ? climate.attributes.current_temperature : st.current;
-        const target = climate ? climate.attributes.temperature : st.target;
-        if (current === null || current === undefined) {
-          els.now.replaceChildren(document.createTextNode("–"));
-        } else {
-          els.now.replaceChildren(document.createTextNode(fmtTemp(current)), h("small", { text: "°" }));
-        }
-        els.target.textContent = target === undefined || target === null ? "" : `Ziel ${fmtTemp(target)} °C`;
-
+        if (current === null || current === undefined) els.now.replaceChildren(document.createTextNode("–"));
+        else els.now.replaceChildren(document.createTextNode(fmtTemp(current)), h("small", { text: "°" }));
+        if (els.pending === undefined) els.val.textContent = st.desired === undefined ? "–" : `${fmtTemp(st.desired)}°`;
+        const locked = !st.available || ["window", "away"].includes(st.kind);
+        els.minus.disabled = locked; els.plus.disabled = locked;
         els.state.replaceChildren(...this._stackItems(st));
-
-        els.actions.replaceChildren(
-          ["boost", "manual"].includes(st.kind)
-            ? h("button", { class: "btn primary", onclick: (e) => this._resume(room, e.currentTarget) }, "Zurück zum Plan")
-            : h("button", { class: "btn", onclick: () => this._openBoost(room), disabled: !st.available || ["window", "away"].includes(st.kind) }, "Boost"),
-          h("button", { class: "btn quiet", onclick: () => this._openRoom(room) }, svgIcon(ICON.edit), "Raum bearbeiten"));
-
-        this._nowLines(els.own, activeView && st.kind !== "plan" && st.available !== false);
+        els.extra.replaceChildren(...(["boost", "manual"].includes(st.kind)
+          ? [h("button", { class: "btn quiet back-plan", onclick: (e) => { els.pending = undefined; this._resume(room, e.currentTarget); } }, "Zurück zum Plan")]
+          : []));
+        els.nowLine.style.left = `${pct}%`;
+        els.strip.classList.toggle("paused", st.kind !== "plan" && st.available !== false);
       }
     }
 
@@ -573,10 +685,8 @@
             h("button", { class: "btn", onclick: () => this._openAway() }, "Ändern"),
             h("button", { class: "btn primary", onclick: (e) => this._call({ type: "heizplan/mode", mode: "plan" }, e.currentTarget) }, "Beenden")));
       } else {
-        bar.className = "mode-bar";
-        bar.replaceChildren(
-          h("div", { class: "txt", text: "Alle Räume folgen ihrem Wochenplan." }),
-          h("div", { class: "acts" }, h("button", { class: "btn away-btn", onclick: () => this._openAway() }, svgIcon(ICON.away), "Abwesend")));
+        bar.className = "mode-bar home-away";
+        bar.replaceChildren(h("button", { class: "btn away-btn wide", onclick: () => this._openAway() }, svgIcon(ICON.away), "Abwesend"));
       }
     }
 
@@ -920,7 +1030,7 @@
         body: [
           h("div", { class: "field" },
             this._stepper("Hand-Änderung gilt", s.manual_hours, { step: 0.5, min: 0.5, max: 12, format: (x) => `${x.toLocaleString("de-DE")} Std.` }, (v) => { s.manual_hours = v; }),
-            h("p", { class: "hint", text: "Dreht jemand am Thermostat, gilt diese Temperatur so lange. Danach wieder der Wochenplan." })),
+            h("p", { class: "hint", text: "Stellst du die Temperatur von Hand ein (auf der Startseite oder am Thermostat), gilt sie so lange. Danach wieder der Wochenplan." })),
           h("div", { class: "field" },
             this._stepper("Fenster-Wartezeit", s.window_delay, { step: 15, min: 0, max: 600, format: (x) => `${x} s` }, (v) => { s.window_delay = v; }),
             h("p", { class: "hint", text: "So lange muss ein Fenster offen sein, bis die Heizung im Raum ausgeht. Kurzes Lüften bleibt so ohne Wirkung." })),

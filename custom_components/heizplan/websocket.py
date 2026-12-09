@@ -60,6 +60,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_plan_rename,
         ws_plan_delete,
         ws_plan_activate,
+        ws_manual,
     ):
         websocket_api.async_register_command(hass, handler)
 
@@ -208,3 +209,9 @@ def ws_plan_delete(hass, connection, msg):
 @callback
 def ws_plan_activate(hass, connection, msg):
     _guard(connection, msg, lambda: _engine(hass).activate_plan(msg["plan_id"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "heizplan/manual", vol.Required("room_id"): str, vol.Required("temp"): TEMP})
+@callback
+def ws_manual(hass, connection, msg):
+    _guard(connection, msg, lambda: _engine(hass).set_manual(msg["room_id"], msg["temp"]))
