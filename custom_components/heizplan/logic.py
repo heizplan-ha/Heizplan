@@ -19,12 +19,11 @@ DEFAULT_LEVELS = {"komfort": 21.0, "eco": 18.0, "nacht": 17.0}
 
 DEFAULT_SETTINGS = {
     "away_temp": 16.0,
-    "frost_temp": 7.0,
     "manual_hours": 2.0,
     "window_delay": 60,
 }
 
-MODES = ["plan", "away", "vacation", "frost"]
+MODES = ["plan", "away"]
 
 
 def default_day(weekend: bool) -> list[dict[str, str]]:
@@ -133,6 +132,45 @@ def parse_dt(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value)
 
 
+def normalize_mode(mode: dict[str, Any] | None, settings: dict[str, Any]) -> dict[str, Any]:
+    """Alte Modi (Urlaub, Frostschutz bis Version 0.1) auf „Abwesend“ abbilden."""
+    mode = dict(mode or {})
+    mtype = mode.get("type", "plan")
+    if mtype == "vacation":
+        return {"type": "away", "until": mode.get("until"), "temp": float(settings.get("away_temp", 16.0))}
+    if mtype == "frost":
+        return {"type": "away", "until": None, "temp": float(settings.get("frost_temp", 7.0))}
+    if mtype == "away":
+        return {"type": "away", "until": mode.get("until"), "temp": float(mode.get("temp", settings.get("away_temp", 16.0)))}
+    return {"type": "plan", "until": None}
+
+
+def layers(
+    room: dict[str, Any],
+    mode: dict[str, Any],
+    override: dict[str, Any] | None,
+    window_open: bool,
+    off_temp: float,
+    now: datetime,
+) -> list[dict[str, Any]]:
+    """Alle gerade zutreffenden Einstellungen, nach Vorrang sortiert:
+    Fenster offen > Abwesend > Boost/Hand-Änderung > Wochenplan (gilt immer)."""
+    result: list[dict[str, Any]] = []
+    if window_open:
+        result.append({"kind": "window", "temp": float(off_temp), "level": None, "until": None})
+    if mode.get("type") == "away":
+        until = parse_dt(mode.get("until"))
+        if until is None or until > now:
+            result.append({"kind": "away", "temp": float(mode["temp"]), "level": None, "until": until})
+    if override:
+        until = parse_dt(override.get("until"))
+        if until and until > now:
+            result.append({"kind": override["kind"], "temp": float(override["temp"]), "level": None, "until": until})
+    level, next_change = level_at(room["week"], now)
+    result.append({"kind": "plan", "temp": float(room["levels"][level]), "level": level, "until": next_change})
+    return result
+
+
 def desired_state(
     room: dict[str, Any],
     settings: dict[str, Any],
@@ -142,43 +180,19 @@ def desired_state(
     off_temp: float,
     now: datetime,
 ) -> dict[str, Any]:
-    """Was soll im Raum gerade gelten? Vorrang:
-    Fenster > Frostschutz > Abwesend/Urlaub > Boost > Hand-Änderung > Wochenplan."""
-    level, next_change = level_at(room["week"], now)
-    plan = {
-        "kind": "plan",
-        "temp": float(room["levels"][level]),
-        "level": level,
-        "until": next_change,
-    }
-    if window_open:
-        return {"kind": "window", "temp": float(off_temp), "level": None, "until": None, "plan": plan}
-    mtype = mode.get("type", "plan")
-    if mtype == "frost":
-        return {"kind": "frost", "temp": float(settings["frost_temp"]), "level": None, "until": None, "plan": plan}
-    if mtype in ("away", "vacation"):
-        until = parse_dt(mode.get("until"))
-        if mtype == "away" or (until and until > now):
-            return {"kind": mtype, "temp": float(settings["away_temp"]), "level": None, "until": until, "plan": plan}
-    if override:
-        until = parse_dt(override.get("until"))
-        if until and until > now:
-            return {
-                "kind": override["kind"],
-                "temp": float(override["temp"]),
-                "level": None,
-                "until": until,
-                "plan": plan,
-            }
-    plan["plan"] = plan.copy()
-    return plan
+    """Die oberste zutreffende Einstellung gilt; dazu alle darunterliegenden."""
+    stack = layers(room, normalize_mode(mode, settings), override, window_open, off_temp, now)
+    active = dict(stack[0])
+    active["plan"] = stack[-1]
+    active["below"] = stack[1:]
+    return active
 
 
 def mode_expired(mode: dict[str, Any], now: datetime) -> bool:
-    if mode.get("type") != "vacation":
+    if mode.get("type") not in ("away", "vacation"):
         return False
     until = parse_dt(mode.get("until"))
-    return until is None or until <= now
+    return until is not None and until <= now
 
 
 def override_expired(override: dict[str, Any] | None, now: datetime) -> bool:

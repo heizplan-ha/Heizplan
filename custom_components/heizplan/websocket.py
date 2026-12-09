@@ -96,6 +96,7 @@ def ws_delete_room(hass, connection, msg):
         vol.Required("type"): "heizplan/mode",
         vol.Required("mode"): vol.In(logic.MODES),
         vol.Optional("until"): vol.Any(None, str),
+        vol.Optional("temp"): TEMP,
     }
 )
 @callback
@@ -108,7 +109,7 @@ def ws_set_mode(hass, connection, msg):
                 raise ValueError("Ungültiges Datum")
             if until.tzinfo is None:
                 until = until.replace(tzinfo=dt_util.get_default_time_zone())
-        _engine(hass).set_mode(msg["mode"], until)
+        _engine(hass).set_mode(msg["mode"], until, msg.get("temp"))
 
     _guard(connection, msg, run)
 
@@ -137,7 +138,6 @@ def ws_resume(hass, connection, msg):
         vol.Required("type"): "heizplan/settings",
         vol.Required("settings"): {
             vol.Optional("away_temp"): TEMP,
-            vol.Optional("frost_temp"): TEMP,
             vol.Optional("manual_hours"): vol.All(vol.Coerce(float), vol.Range(min=0.25, max=24)),
             vol.Optional("window_delay"): vol.All(vol.Coerce(int), vol.Range(min=0, max=1800)),
         },

@@ -51,7 +51,7 @@ class HeizplanEngine:
         self.data = {
             "settings": settings,
             "rooms": stored.get("rooms", []),
-            "mode": stored.get("mode", {"type": "plan", "until": None}),
+            "mode": logic.normalize_mode(stored.get("mode"), settings),
             "overrides": stored.get("overrides", {}),
         }
 
@@ -131,7 +131,7 @@ class HeizplanEngine:
         if sent and abs(sent[0] - float(new_t)) < 0.05:
             return
         status = self.status.get(room["id"], {})
-        if status.get("kind") in ("window", "frost", "away", "vacation"):
+        if status.get("kind") in ("window", "away"):
             # Diese Zustände haben Vorrang, die Steuerung stellt gleich zurück.
             return
         now = dt_util.now()
@@ -214,6 +214,15 @@ class HeizplanEngine:
             "until": _iso(desired["until"]),
             "plan_level": plan["level"],
             "plan_until": _iso(plan["until"]),
+            "below": [
+                {
+                    "kind": layer["kind"],
+                    "temp": logic.round_step(layer["temp"], step),
+                    "level": layer["level"],
+                    "until": _iso(layer["until"]),
+                }
+                for layer in desired["below"]
+            ],
             "window_open": window_open,
             "window_pending": not window_open and self._any_window_on(room),
         }
@@ -277,12 +286,18 @@ class HeizplanEngine:
         self.async_evaluate()
         async_dispatcher_send(self.hass, SIGNAL_UPDATE)
 
-    def set_mode(self, mode_type: str, until: datetime | None) -> None:
+    def set_mode(self, mode_type: str, until: datetime | None, temp: float | None = None) -> None:
         if mode_type not in logic.MODES:
             raise ValueError(mode_type)
-        if mode_type == "vacation" and (until is None or until <= dt_util.now()):
-            raise ValueError("Rückkehr muss in der Zukunft liegen")
-        self.data["mode"] = {"type": mode_type, "until": _iso(until) if mode_type == "vacation" else None}
+        if mode_type == "plan":
+            self.data["mode"] = {"type": "plan", "until": None}
+        else:
+            if until is not None and until <= dt_util.now():
+                raise ValueError("Das Ende muss in der Zukunft liegen")
+            if temp is None:
+                temp = float(self.data["settings"]["away_temp"])
+            self.data["settings"]["away_temp"] = float(temp)
+            self.data["mode"] = {"type": "away", "until": _iso(until), "temp": float(temp)}
         self._save()
         self.async_evaluate()
         async_dispatcher_send(self.hass, SIGNAL_UPDATE)

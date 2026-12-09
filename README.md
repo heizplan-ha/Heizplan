@@ -4,14 +4,13 @@ Wochenpläne für Heizkörperthermostate, ähnlich wie bei Netatmo. Die Oberflä
 
 - **Wochenübersicht pro Raum:** 7 farbige Balken (Mo–So) in drei Stufen: Komfort, Eco und Nacht
 - **Tag bearbeiten:** Block antippen und Stufe wählen, die Grenzen zwischen den Blöcken mit dem Finger ziehen (15-Minuten-Raster), den Tag auf andere Tage übertragen
-- **Stufen pro Raum:** z. B. Komfort im Bad 22 °C, im Schlafzimmer 19 °C
-- **Abwesend** und **Urlaub bis Datum**: alle Räume auf eine gemeinsame Abwesend-Temperatur
-- **Frostschutz:** alle Räume auf 7 °C
+- **Stufen pro Raum:** oben auf der Seite eine Karte mit Komfort, Eco und Nacht, darin die Temperatur jedes Raums, z. B. Komfort im Bad 22 °C, im Schlafzimmer 19 °C
+- **Abwesend:** alle Räume auf eine Temperatur (7 °C als Frostschutz), bis auf Weiteres, für eine Dauer oder bis zu einem Zeitpunkt
 - **Boost:** einen Raum für 30 Minuten bis 3 Stunden wärmer stellen
 - **Hand-Änderung:** Wer am Thermostat dreht, bekommt diese Temperatur für 2 Stunden (einstellbar), danach gilt wieder der Plan
 - **Fenster offen:** Ist ein zugeordneter Fensterkontakt länger als 60 Sekunden offen, geht die Heizung im Raum aus
 
-Vorrang, wenn mehreres gleichzeitig gilt: Fenster offen, dann Frostschutz, dann Abwesend/Urlaub, dann Boost oder Hand-Änderung (die jüngere gilt), zuletzt der Wochenplan.
+Vorrang, wenn mehreres gleichzeitig gilt: Fenster offen, dann Abwesend, dann Boost oder Hand-Änderung (die jüngere gilt), zuletzt der Wochenplan. Pro Raum zeigt die Seite, was gerade gilt und was darunter ruht.
 
 Alles läuft lokal in Home Assistant, ohne Cloud. Gespeichert wird in `.storage/heizplan`.
 

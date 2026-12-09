@@ -89,31 +89,44 @@ def test_vorrang():
     now = MON.replace(hour=12)
     later = (now + timedelta(hours=1)).isoformat()
     boost = {"kind": "boost", "temp": 23, "until": later}
+    away = {"type": "away", "temp": 16, "until": None}
     assert desired(now=now)["kind"] == "plan"
     assert desired(now=now)["temp"] == 18
     assert desired(override=boost, now=now)["temp"] == 23
-    assert desired(override=boost, mode={"type": "away"}, now=now)["kind"] == "away"
-    assert desired(override=boost, mode={"type": "away"}, now=now)["temp"] == 16
-    assert desired(mode={"type": "frost"}, now=now)["temp"] == 7
-    assert desired(mode={"type": "frost"}, window=True, now=now)["kind"] == "window"
-    assert desired(mode={"type": "frost"}, window=True, now=now)["temp"] == 5
+    d = desired(override=boost, mode=away, now=now)
+    assert d["kind"] == "away" and d["temp"] == 16
+    assert [x["kind"] for x in d["below"]] == ["boost", "plan"]
+    d = desired(mode=away, window=True, now=now)
+    assert d["kind"] == "window" and d["temp"] == 5
+    assert [x["kind"] for x in d["below"]] == ["away", "plan"]
+    assert desired(now=now)["below"] == []
+
+
+def test_abwesend_varianten():
+    now = MON.replace(hour=12)
+    bis = (now + timedelta(days=3)).isoformat()
+    vorbei = (now - timedelta(minutes=1)).isoformat()
+    assert desired(mode={"type": "away", "temp": 7, "until": None}, now=now)["temp"] == 7
+    d = desired(mode={"type": "away", "temp": 15, "until": bis}, now=now)
+    assert d["kind"] == "away" and d["temp"] == 15
+    assert desired(mode={"type": "away", "temp": 15, "until": vorbei}, now=now)["kind"] == "plan"
+    assert logic.mode_expired({"type": "away", "until": vorbei}, now)
+    assert not logic.mode_expired({"type": "away", "until": None}, now)
+    assert not logic.mode_expired({"type": "away", "until": bis}, now)
+
+
+def test_alte_modi_werden_abwesend():
+    s = {"away_temp": 16.0, "frost_temp": 7.0}
+    assert logic.normalize_mode({"type": "frost"}, s) == {"type": "away", "until": None, "temp": 7.0}
+    assert logic.normalize_mode({"type": "vacation", "until": "x"}, s)["type"] == "away"
+    assert logic.normalize_mode(None, s) == {"type": "plan", "until": None}
 
 
 def test_abgelaufene_ausnahmen():
     now = MON.replace(hour=12)
     past = (now - timedelta(minutes=1)).isoformat()
     assert desired(override={"kind": "manual", "temp": 25, "until": past}, now=now)["kind"] == "plan"
-    assert desired(mode={"type": "vacation", "until": past}, now=now)["kind"] == "plan"
-    assert logic.mode_expired({"type": "vacation", "until": past}, now)
-    assert not logic.mode_expired({"type": "away"}, now)
     assert logic.override_expired({"until": past}, now)
-
-
-def test_urlaub_bis():
-    now = MON.replace(hour=12)
-    until = (now + timedelta(days=3)).isoformat()
-    d = desired(mode={"type": "vacation", "until": until}, now=now)
-    assert d["kind"] == "vacation" and d["temp"] == 16
 
 
 def test_stufen_pro_raum():

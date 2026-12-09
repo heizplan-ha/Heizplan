@@ -109,18 +109,37 @@
   .icon-btn:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
   main { max-width: 760px; margin: 0 auto; padding: 16px 16px 40px; }
 
-  .modes { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--hp-line); border-radius: 12px; padding: 3px; background: var(--hp-surface); }
-  .modes button { border: 0; background: none; padding: 10px 4px; border-radius: 9px; font-size: 14px; color: var(--hp-muted); min-height: 44px; }
-  .modes button[aria-pressed="true"] { background: var(--hp-text); color: var(--hp-surface); font-weight: 500; }
+  .mode-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0 8px; }
+  .mode-bar .txt { font-size: 14px; color: var(--hp-muted); line-height: 1.45; }
+  .mode-bar.away { background: var(--hp-surface); border: 1px solid var(--hp-line); border-left: 4px solid var(--hp-nacht); border-radius: 12px; padding: 12px 12px 12px 14px; align-items: center; flex-wrap: wrap; }
+  .mode-bar.away .txt { color: var(--hp-text); }
+  .mode-bar.away .txt b { display: block; font-size: 16px; font-weight: 500; margin-bottom: 2px; }
+  .mode-bar .acts { display: flex; gap: 8px; margin-left: auto; }
   .mode-note { margin: 10px 2px 0; font-size: 14px; color: var(--hp-muted); line-height: 1.45; }
+  .levels-card { margin: 14px 0 4px; border: 1px solid var(--hp-line); border-radius: 14px; background: var(--hp-surface); overflow: hidden; }
+  .lv-tabs { display: grid; grid-template-columns: repeat(3, 1fr); }
+  .lv-tab { border: 0; padding: 12px 12px 10px; text-align: left; display: flex; flex-direction: column; gap: 2px; min-height: 60px; background: var(--hp-surface); opacity: .72; border-bottom: 1px solid var(--hp-line); }
+  .lv-tab .nm { font-size: 14px; font-weight: 500; }
+  .lv-tab .rg { font-size: 18px; font-weight: 300; font-variant-numeric: tabular-nums; }
+  .lv-tab.komfort { background: var(--hp-komfort); color: var(--hp-komfort-ink); }
+  .lv-tab.eco { background: var(--hp-eco); color: var(--hp-eco-ink); }
+  .lv-tab.nacht { background: var(--hp-nacht); color: var(--hp-nacht-ink); }
+  .lv-tab[aria-selected="true"] { opacity: 1; box-shadow: inset 0 -3px 0 var(--hp-text); }
+  .lv-rows { padding: 0 14px; }
+  .lv-rows .stepper:last-child { border-bottom: 0; }
+  .stack { grid-column: 1; list-style: none; margin: 0; padding: 0; font-size: 14px; line-height: 1.4; }
+  .stack li { display: flex; align-items: baseline; gap: 8px; }
+  .stack li .dot { width: 10px; height: 10px; border-radius: 3px; flex: none; align-self: center; }
+  .stack li.on { color: var(--hp-text); }
+  .stack li.on.alert { color: var(--error-color, #c62828); }
+  .stack li.off { color: var(--hp-muted); font-size: 13px; padding-left: 18px; }
+  .stack li.off s { text-decoration-thickness: 1px; }
+  .stack li.off .why { font-style: normal; }
 
   .room { padding: 22px 0 20px; border-bottom: 1px solid var(--hp-line); }
   .room:first-of-type { margin-top: 8px; }
   .room-head { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; align-items: end; }
   .room-name { margin: 0; font-size: 18px; font-weight: 500; }
-  .room-state { grid-column: 1; font-size: 14px; color: var(--hp-muted); line-height: 1.4; display: flex; align-items: center; gap: 8px; min-height: 20px; }
-  .room-state .dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
-  .room-state.alert { color: var(--error-color, #c62828); }
   .temps { grid-column: 2; grid-row: 1 / span 2; text-align: right; }
   .temp-now { font-size: 44px; font-weight: 300; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
   .temp-now small { font-size: 22px; font-weight: 300; vertical-align: top; margin-left: 1px; }
@@ -307,18 +326,9 @@
       const main = this._main;
       main.replaceChildren();
 
-      const modes = [
-        ["plan", "Nach Plan"], ["away", "Abwesend"], ["vacation", "Urlaub"], ["frost", "Frostschutz"],
-      ];
-      this._modeBtns = {};
-      const modeBar = h("div", { class: "modes", role: "group", "aria-label": "Modus für alle Räume" },
-        modes.map(([m, label]) => {
-          const b = h("button", { onclick: () => this._chooseMode(m) }, label);
-          this._modeBtns[m] = b;
-          return b;
-        }));
-      this._modeNote = h("p", { class: "mode-note" });
-      main.append(modeBar, this._modeNote);
+      this._modeBar = h("div", { class: "mode-bar" });
+      main.append(this._modeBar);
+      if (d.rooms.length) main.append(this._buildLevels());
 
       if (!d.rooms.length) {
         main.append(h("div", { class: "empty" },
@@ -333,9 +343,47 @@
       this._updateStatus();
     }
 
+    _buildLevels() {
+      const d = this._data;
+      if (!this._levelTab) this._levelTab = "komfort";
+      const rows = h("div", { class: "lv-rows" });
+      const tabs = LEVELS.map((l) => {
+        const temps = d.rooms.map((r) => r.levels[l]);
+        const lo = Math.min(...temps), hi = Math.max(...temps);
+        const range = lo === hi ? `${fmtTemp(lo)}°` : `${fmtTemp(lo)}–${fmtTemp(hi)}°`;
+        return h("button", { class: `lv-tab ${l}`, role: "tab", "aria-selected": String(l === this._levelTab), onclick: () => {
+          this._levelTab = l;
+          tabs.forEach((t, i) => t.setAttribute("aria-selected", String(LEVELS[i] === l)));
+          fill();
+        } }, h("span", { class: "nm", text: LEVEL_NAME[l] }), h("span", { class: "rg", text: range }));
+      });
+      const fill = () => {
+        const l = this._levelTab;
+        rows.replaceChildren(...d.rooms.map((room) => this._stepper(room.name, room.levels[l], {}, (v) => this._queueLevel(room, l, v))));
+      };
+      fill();
+      return h("section", { class: "levels-card", "aria-label": "Temperaturen der Stufen" },
+        h("div", { class: "lv-tabs", role: "tablist" }, tabs), rows);
+    }
+
+    _queueLevel(room, level, value) {
+      this._pendingLevels = this._pendingLevels || {};
+      const cur = this._pendingLevels[room.id] || { ...room.levels };
+      cur[level] = value;
+      this._pendingLevels[room.id] = cur;
+      clearTimeout(this._levelTimer);
+      this._levelTimer = setTimeout(async () => {
+        const pending = this._pendingLevels; this._pendingLevels = {};
+        for (const [id, levels] of Object.entries(pending)) {
+          const r = this._data.rooms.find((x) => x.id === id);
+          if (r) await this._call({ type: "heizplan/room/save", room: { ...r, levels } }).catch(() => {});
+        }
+      }, 700);
+    }
+
     _buildRoom(room) {
       const els = {};
-      els.state = h("div", { class: "room-state" });
+      els.state = h("ul", { class: "stack", "aria-label": "Was gerade gilt" });
       els.now = h("div", { class: "temp-now" });
       els.target = h("div", { class: "temp-target" });
       els.actions = h("div", { class: "room-actions" });
@@ -378,16 +426,7 @@
     _updateStatus() {
       const d = this._data;
       if (!d || !this._built) return;
-      const mode = d.mode.type;
-      for (const [m, b] of Object.entries(this._modeBtns)) b.setAttribute("aria-pressed", String(m === mode));
-      const s = d.settings;
-      const notes = {
-        plan: "Alle Räume folgen ihrem Wochenplan.",
-        away: `Abwesend: alle Räume auf ${fmtTemp(s.away_temp)} °C, bis du wieder „Nach Plan“ wählst.`,
-        vacation: `Urlaub bis ${fmtUntil(d.mode.until)}: alle Räume auf ${fmtTemp(s.away_temp)} °C, danach wieder nach Plan.`,
-        frost: `Frostschutz: alle Räume auf ${fmtTemp(s.frost_temp)} °C, bis du wieder „Nach Plan“ wählst.`,
-      };
-      this._modeNote.textContent = notes[mode] || "";
+      this._renderModeBar();
 
       const now = new Date();
       const today = dayKey(now);
@@ -406,19 +445,15 @@
         }
         els.target.textContent = target === undefined || target === null ? "" : `Ziel ${fmtTemp(target)} °C`;
 
-        const { text, level, alert } = this._stateText(st);
-        els.state.classList.toggle("alert", !!alert);
-        els.state.replaceChildren(...[
-          level ? h("span", { class: "dot", style: `background:var(--hp-${level})` }) : null,
-          h("span", { text })].filter(Boolean));
+        els.state.replaceChildren(...this._stackItems(st));
 
         els.actions.replaceChildren(
           ["boost", "manual"].includes(st.kind)
             ? h("button", { class: "btn primary", onclick: (e) => this._resume(room, e.currentTarget) }, "Zurück zum Plan")
-            : h("button", { class: "btn", onclick: () => this._openBoost(room), disabled: !st.available || ["window", "frost", "away", "vacation"].includes(st.kind) }, "Boost"),
+            : h("button", { class: "btn", onclick: () => this._openBoost(room), disabled: !st.available || ["window", "away"].includes(st.kind) }, "Boost"),
           h("button", { class: "btn quiet", onclick: () => this._openRoom(room) }, svgIcon(ICON.edit), "Raum bearbeiten"));
 
-        els.week.classList.toggle("paused", ["window", "frost", "away", "vacation"].includes(st.kind));
+        els.week.classList.toggle("paused", st.kind !== "plan" && st.available !== false);
         for (const day of DAYS) {
           const isToday = day === today;
           els.bands[day].classList.toggle("today", isToday);
@@ -432,22 +467,55 @@
       }
     }
 
-    _stateText(st) {
-      if (!st || st.available === undefined) return { text: "" };
-      if (!st.available) return { text: "Thermostat nicht erreichbar", alert: true };
-      const until = st.until ? ` bis ${fmtUntil(st.until)}` : "";
-      switch (st.kind) {
-        case "window": return { text: "Fenster offen, Heizung aus", alert: true };
-        case "frost": return { text: "Frostschutz" };
-        case "away": return { text: "Abwesend" };
-        case "vacation": return { text: `Urlaub${until}` };
-        case "boost": return { text: `Boost ${fmtTemp(st.desired)} °C${until}` };
-        case "manual": return { text: `Von Hand ${fmtTemp(st.desired)} °C${until}` };
-        default: {
-          const pending = st.window_pending ? ", Fenster offen" : "";
-          return { text: `${LEVEL_NAME[st.level] || ""}${until}${pending}`, level: st.level };
-        }
+    _renderModeBar() {
+      const m = this._data.mode;
+      const bar = this._modeBar;
+      if (m.type === "away") {
+        bar.className = "mode-bar away";
+        const end = m.until ? `bis ${fmtUntil(m.until)}, danach wieder nach Plan` : "bis auf Weiteres";
+        bar.replaceChildren(
+          h("div", { class: "txt" }, h("b", { text: `Abwesend: alle Räume ${fmtTemp(m.temp)} °C` }), end),
+          h("div", { class: "acts" },
+            h("button", { class: "btn", onclick: () => this._openAway() }, "Ändern"),
+            h("button", { class: "btn primary", onclick: (e) => this._call({ type: "heizplan/mode", mode: "plan" }, e.currentTarget) }, "Beenden")));
+      } else {
+        bar.className = "mode-bar";
+        bar.replaceChildren(
+          h("div", { class: "txt", text: "Alle Räume folgen ihrem Wochenplan." }),
+          h("div", { class: "acts" }, h("button", { class: "btn", onclick: () => this._openAway() }, "Abwesend …")));
       }
+    }
+
+    _layerText(l) {
+      const until = l.until ? ` bis ${fmtUntil(l.until)}` : "";
+      switch (l.kind) {
+        case "window": return "Fenster offen: Heizung aus";
+        case "away": return `Abwesend ${fmtTemp(l.temp)} °C${l.until ? until : ", bis auf Weiteres"}`;
+        case "boost": return `Boost ${fmtTemp(l.temp)} °C${until}`;
+        case "manual": return `Von Hand ${fmtTemp(l.temp)} °C${until}`;
+        default: return `${LEVEL_NAME[l.level] || "Plan"} ${fmtTemp(l.temp)} °C${until}`;
+      }
+    }
+
+    _layerColor(l) {
+      if (l.kind === "plan") return `var(--hp-${l.level})`;
+      if (l.kind === "window") return "var(--error-color, #c62828)";
+      if (l.kind === "boost") return "var(--hp-komfort)";
+      if (l.kind === "away") return "var(--hp-off)";
+      return "var(--hp-muted)";
+    }
+
+    _stackItems(st) {
+      if (!st || st.available === undefined) return [];
+      if (!st.available) return [h("li", { class: "on alert" }, h("span", { text: "Thermostat nicht erreichbar" }))];
+      const active = { kind: st.kind, temp: st.desired, level: st.level, until: st.until };
+      const items = [h("li", { class: `on ${st.kind === "window" ? "alert" : ""}` },
+        h("span", { class: "dot", style: `background:${this._layerColor(active)}` }),
+        h("span", { text: this._layerText(active) + (st.window_pending ? " (Fenster offen, gleich aus)" : "") }))];
+      for (const l of st.below || []) {
+        items.push(h("li", { class: "off", text: `ruht: ${this._layerText(l)}` }));
+      }
+      return items;
     }
 
     // ---------------------------------------------------------- Aktionen
@@ -470,12 +538,6 @@
       this.shadowRoot.append(this._toastEl);
       const el = this._toastEl;
       setTimeout(() => el.remove(), 3500);
-    }
-
-    async _chooseMode(mode) {
-      if (mode === "vacation") return this._openVacation();
-      if (this._data.mode.type === mode) return;
-      await this._call({ type: "heizplan/mode", mode });
     }
 
     async _resume(room, btn) {
@@ -569,30 +631,70 @@
       });
     }
 
-    // ---- Urlaub
-    _openVacation() {
-      const t = new Date(Date.now() + 864e5 * 7);
+    // ---- Abwesend
+    _openAway() {
+      const m = this._data.mode;
+      const active = m.type === "away";
+      const st = {
+        temp: active ? m.temp : this._data.settings.away_temp,
+        how: active && m.until ? "until" : "open",
+        hours: 24,
+      };
       const pad = (n) => String(n).padStart(2, "0");
-      const dateIn = h("input", { type: "date", value: `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`, autocomplete: "off", "data-lpignore": "true" });
-      const timeIn = h("input", { type: "time", value: "16:00", step: "900", autocomplete: "off", "data-lpignore": "true" });
-      const initial = dateIn.value + timeIn.value;
-      const start = h("button", { class: "btn primary", onclick: async (e) => {
-        if (!dateIn.value || !timeIn.value) { this._toast("Bitte Datum und Uhrzeit der Rückkehr angeben."); return; }
-        const until = new Date(`${dateIn.value}T${timeIn.value}`);
-        if (until <= new Date()) { this._toast("Die Rückkehr muss in der Zukunft liegen."); return; }
-        await this._call({ type: "heizplan/mode", mode: "vacation", until: until.toISOString() }, e.currentTarget);
+      const dflt = active && m.until ? new Date(m.until) : new Date(Date.now() + 864e5 * 7);
+      if (!(active && m.until)) dflt.setHours(16, 0, 0, 0);
+      const dateIn = h("input", { type: "date", value: `${dflt.getFullYear()}-${pad(dflt.getMonth() + 1)}-${pad(dflt.getDate())}`, autocomplete: "off", "data-lpignore": "true" });
+      const timeIn = h("input", { type: "time", value: `${pad(dflt.getHours())}:${pad(dflt.getMinutes())}`, step: "900", autocomplete: "off", "data-lpignore": "true" });
+      const initial = () => JSON.stringify([st, dateIn.value, timeIn.value]);
+      const start0 = initial();
+
+      const DUR = [[3, "3 Std."], [6, "6 Std."], [24, "1 Tag"], [72, "3 Tage"], [168, "1 Woche"], [336, "2 Wochen"]];
+      const durEnd = h("p", { class: "hint" });
+      const showDurEnd = () => { durEnd.textContent = `Endet ${fmtUntil(new Date(Date.now() + st.hours * 36e5).toISOString())}.`; };
+      const durChips = DUR.map(([hrs, label]) => {
+        const b = h("button", { class: "chip", "aria-pressed": String(hrs === st.hours), onclick: () => {
+          st.hours = hrs; durChips.forEach((c) => c.setAttribute("aria-pressed", String(c === b))); showDurEnd();
+        } }, label);
+        return b;
+      });
+      showDurEnd();
+      const panes = {
+        open: h("p", { class: "hint", text: "Gilt, bis du es beendest." }),
+        duration: h("div", {}, h("div", { class: "choices" }, durChips), durEnd),
+        until: h("div", { class: "row2" },
+          h("label", { class: "field", style: "margin-top:0" }, h("span", { class: "lbl", text: "Zurück am" }), dateIn),
+          h("label", { class: "field", style: "margin-top:0" }, h("span", { class: "lbl", text: "um" }), timeIn)),
+      };
+      const paneBox = h("div", { style: "margin-top:12px" });
+      const howOpts = [["open", "Bis auf Weiteres"], ["duration", "Für eine Dauer"], ["until", "Bis Zeitpunkt"]];
+      const howBtns = howOpts.map(([k, label]) => h("button", { class: "chip", "aria-pressed": String(k === st.how), onclick: () => {
+        st.how = k; howBtns.forEach((b, i) => b.setAttribute("aria-pressed", String(howOpts[i][0] === k))); paneBox.replaceChildren(panes[k]);
+      } }, label));
+      paneBox.replaceChildren(panes[st.how]);
+
+      const go = h("button", { class: "btn primary", onclick: async (e) => {
+        let until = null;
+        if (st.how === "duration") until = new Date(Date.now() + st.hours * 36e5);
+        if (st.how === "until") {
+          if (!dateIn.value || !timeIn.value) { this._toast("Bitte Datum und Uhrzeit angeben."); return; }
+          until = new Date(`${dateIn.value}T${timeIn.value}`);
+          if (until <= new Date()) { this._toast("Der Zeitpunkt muss in der Zukunft liegen."); return; }
+        }
+        await this._call({ type: "heizplan/mode", mode: "away", temp: st.temp, until: until ? until.toISOString() : null }, e.currentTarget);
         this._closeSheet();
-      } }, "Urlaub starten");
+      } }, active ? "Übernehmen" : "Abwesend starten");
+
       this._openSheet({
-        title: "Urlaub",
-        guard: () => dateIn.value + timeIn.value !== initial,
+        title: "Abwesend",
+        guard: () => initial() !== start0,
         body: [
-          h("p", { class: "hint", text: `Bis zur Rückkehr heizen alle Räume auf ${fmtTemp(this._data.settings.away_temp)} °C. Danach gilt automatisch wieder der Wochenplan.` }),
-          h("div", { class: "row2" },
-            h("label", { class: "field" }, h("span", { class: "lbl", text: "Zurück am" }), dateIn),
-            h("label", { class: "field" }, h("span", { class: "lbl", text: "um" }), timeIn)),
+          h("div", { class: "field" },
+            this._stepper("Alle Räume auf", st.temp, {}, (v) => { st.temp = v; }),
+            h("p", { class: "hint", text: "15 bis 16 °C für ein paar Tage, 14 °C für längere Zeit. 7 °C nur als Frostschutz, wenn die Wohnung länger leer steht." })),
+          h("div", { class: "field" }, h("span", { class: "lbl", text: "Wie lange?" }), h("div", { class: "choices" }, howBtns), paneBox),
+          h("p", { class: "hint", text: "Ein offenes Fenster schaltet die Heizung trotzdem aus. Boost und Hand-Änderungen ruhen, solange Abwesend gilt." }),
         ],
-        foot: [h("button", { class: "btn", onclick: () => this._sheetClose() }, "Abbrechen"), start],
+        foot: [h("button", { class: "btn", onclick: () => this._sheetClose() }, "Abbrechen"), go],
       });
     }
 
@@ -602,7 +704,7 @@
       const s = clone(this._data.settings);
       const initial = JSON.stringify(s);
       const save = h("button", { class: "btn primary", onclick: async (e) => {
-        await this._call({ type: "heizplan/settings", settings: s }, e.currentTarget);
+        await this._call({ type: "heizplan/settings", settings: { manual_hours: s.manual_hours, window_delay: s.window_delay } }, e.currentTarget);
         this._closeSheet();
         this._toast("Einstellungen gespeichert");
       } }, "Speichern");
@@ -610,9 +712,6 @@
         title: "Einstellungen",
         guard: () => JSON.stringify(s) !== initial,
         body: [
-          h("div", { class: "field" },
-            this._stepper("Abwesend und Urlaub", s.away_temp, {}, (v) => { s.away_temp = v; }),
-            this._stepper("Frostschutz", s.frost_temp, {}, (v) => { s.frost_temp = v; })),
           h("div", { class: "field" },
             this._stepper("Hand-Änderung gilt", s.manual_hours, { step: 0.5, min: 0.5, max: 12, format: (x) => `${x.toLocaleString("de-DE")} Std.` }, (v) => { s.manual_hours = v; }),
             h("p", { class: "hint", text: "Dreht jemand am Thermostat, gilt diese Temperatur so lange. Danach wieder der Wochenplan." })),
@@ -636,7 +735,7 @@
         .filter((s) => s.entity_id.startsWith("binary_sensor.") && ["window", "door", "opening", "garage_door"].includes(s.attributes.device_class))
         .sort((a, b) => (a.attributes.friendly_name || "").localeCompare(b.attributes.friendly_name || "", "de"));
       const r = room ? clone(room) : {
-        id: null, name: "", climate: climates[0].entity_id, windows: [], levels: { ...DEFAULT_LEVELS }, week: null,
+        id: null, name: "", climate: climates[0].entity_id, windows: [], levels: { ...(this._data.rooms[0] ? this._data.rooms[0].levels : DEFAULT_LEVELS) }, week: null,
       };
       const nameOf = (id) => { const s = this._hass.states[id]; return (s && s.attributes.friendly_name) || id; };
       if (isNew) r.name = nameOf(r.climate).replace(/^(Heizung|Thermostat)\s+/i, "");
@@ -683,8 +782,6 @@
         body: [
           h("label", { class: "field" }, h("span", { class: "lbl", text: "Name" }), nameIn),
           h("label", { class: "field" }, h("span", { class: "lbl", text: "Thermostat" }), sel),
-          h("div", { class: "field" }, h("span", { class: "lbl", text: "Temperaturen der Stufen" }),
-            LEVELS.map((l) => this._stepper(LEVEL_NAME[l], r.levels[l], { swatch: l }, (v) => { r.levels[l] = v; }))),
           h("div", { class: "field" }, h("span", { class: "lbl", text: "Fenster in diesem Raum" }), winList),
           remove,
         ],
