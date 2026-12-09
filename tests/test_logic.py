@@ -145,7 +145,8 @@ def test_migration_alter_stand():
     alt = {"rooms": [{"id": "r1", "name": "Bad", "climate": "climate.bad", "levels": {"komfort": 22, "eco": 18, "nacht": 17}, "week": logic.default_week()}]}
     neu = logic.migrate(alt)
     assert [l["name"] for l in neu["levels"]] == ["Komfort", "Eco", "Nacht"]
-    assert neu["plans"][0]["name"] == "Normal" and "r1" in neu["plans"][0]["weeks"]
+    assert neu["plans"][0]["name"] == "Normal" and neu["plans"][0]["week"] == logic.default_week()
+    assert neu["rooms"][0]["own_week"] is False
     assert neu["active_plan"] == "normal"
     assert "week" not in neu["rooms"][0]
     assert logic.migrate(neu) == neu  # zweimal migrieren ändert nichts
@@ -170,3 +171,20 @@ def test_unbekannte_stufe_nimmt_eco():
 def test_default_week_mit_eigenen_stufen():
     w = logic.default_week(["warm", "kalt"])
     assert {b["level"] for d in logic.DAYS for b in w[d]} == {"warm"}
+
+
+def test_migration_gemeinsame_woche():
+    w = logic.default_week()
+    anders = logic.replace_level(w, {"eco": "komfort"}, logic.LEVELS)
+    alt = {
+        "levels": [dict(x) for x in logic.DEFAULT_LEVEL_DEFS],
+        "plans": [{"id": "normal", "name": "Normal", "weeks": {"a": w, "b": w, "c": anders}}],
+        "active_plan": "normal",
+        "rooms": [{"id": i, "name": i, "climate": "climate." + i, "levels": dict(logic.DEFAULT_LEVELS)} for i in "abc"],
+    }
+    neu = logic.migrate(alt)
+    plan = neu["plans"][0]
+    assert plan["week"] == w
+    assert [r["own_week"] for r in neu["rooms"]] == [False, False, True]
+    assert list(plan["weeks"]) == ["c"]
+    assert logic.migrate(neu) == neu

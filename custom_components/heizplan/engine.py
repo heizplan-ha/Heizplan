@@ -278,11 +278,10 @@ class HeizplanEngine:
 
     def week_for(self, room_id: str, plan_id: str | None = None) -> dict[str, Any]:
         plan = self.get_plan(plan_id or self.data["active_plan"])
-        week = plan["weeks"].get(room_id)
-        if week is None:
-            week = logic.default_week(self.level_ids())
-            plan["weeks"][room_id] = week
-        return week
+        room = next((r for r in self.data["rooms"] if r["id"] == room_id), None)
+        if room and room.get("own_week") and room_id in plan["weeks"]:
+            return plan["weeks"][room_id]
+        return plan["week"]
 
     def _changed(self, resubscribe: bool = False) -> None:
         self._save()
@@ -308,21 +307,30 @@ class HeizplanEngine:
             "climate": room["climate"],
             "windows": list(dict.fromkeys(room.get("windows", []))),
             "levels": {k: float(given.get(k, base.get(k, logic.level_temp({"levels": base}, k)))) for k in ids},
+            "own_week": bool(room.get("own_week", existing.get("own_week", False) if existing else False)),
         }
         if existing:
             self.data["rooms"][self.data["rooms"].index(existing)] = clean
         else:
             self.data["rooms"].append(clean)
-            for plan in self.data["plans"]:
-                first = next(iter(plan["weeks"].values()), None)
-                plan["weeks"][clean["id"]] = json_copy(first) if first else logic.default_week(ids)
+        for plan in self.data["plans"]:
+            if clean["own_week"]:
+                plan["weeks"].setdefault(clean["id"], json_copy(plan["week"]))
+            else:
+                plan["weeks"].pop(clean["id"], None)
         self._changed(resubscribe=True)
         return clean
 
-    def save_week(self, plan_id: str, room_id: str, week: dict[str, Any]) -> None:
-        self.get_room(room_id)
+    def save_week(self, plan_id: str, room_id: str | None, week: dict[str, Any]) -> None:
         plan = self.get_plan(plan_id)
-        plan["weeks"][room_id] = logic.normalize_week(week, self.level_ids())
+        clean = logic.normalize_week(week, self.level_ids())
+        if room_id:
+            room = self.get_room(room_id)
+            if not room.get("own_week"):
+                raise ValueError("Dieser Raum nutzt den gemeinsamen Wochenplan")
+            plan["weeks"][room_id] = clean
+        else:
+            plan["week"] = clean
         self._changed()
 
     def delete_room(self, room_id: str) -> None:
@@ -359,6 +367,7 @@ class HeizplanEngine:
                 raise ValueError("Für jede gelöschte Stufe muss eine Ersatz-Stufe gewählt werden")
             mapping[rid] = target
         for plan in self.data["plans"]:
+            plan["week"] = logic.replace_level(plan["week"], mapping, new_ids)
             for room_id, week in plan["weeks"].items():
                 plan["weeks"][room_id] = logic.replace_level(week, mapping, new_ids)
         for room in self.data["rooms"]:
@@ -379,7 +388,7 @@ class HeizplanEngine:
         if any(p["name"].lower() == name.lower() for p in self.data["plans"]):
             raise ValueError(f"Einen Plan „{name}“ gibt es schon")
         source = self.get_plan(copy_from) if copy_from else self.get_plan(self.data["active_plan"])
-        plan = {"id": "p" + uuid.uuid4().hex[:6], "name": name, "weeks": json_copy(source["weeks"])}
+        plan = {"id": "p" + uuid.uuid4().hex[:6], "name": name, "week": json_copy(source["week"]), "weeks": json_copy(source["weeks"])}
         self.data["plans"].append(plan)
         self._changed()
         return plan

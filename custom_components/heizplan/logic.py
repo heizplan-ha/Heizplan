@@ -255,6 +255,26 @@ def migrate(stored: dict[str, Any]) -> dict[str, Any]:
         r.pop("week", None)
         r.setdefault("levels", dict(DEFAULT_LEVELS))
     data["rooms"] = rooms
+    # ab 0.4.0: ein gemeinsamer Wochenplan je Plan, Räume nur bei eigenen Zeiten abweichend
+    plans = []
+    for plan in data["plans"]:
+        plan = dict(plan)
+        weeks = dict(plan.get("weeks", {}))
+        if "week" not in plan:
+            first = next((weeks[r["id"]] for r in rooms if r["id"] in weeks), None)
+            plan["week"] = first or default_week(ids)
+        plan["weeks"] = weeks
+        plans.append(plan)
+    data["plans"] = plans
+    for r in rooms:
+        if "own_week" not in r:
+            r["own_week"] = any(p["weeks"].get(r["id"]) not in (None, p["week"]) for p in plans)
+    for plan in plans:
+        for r in rooms:
+            if r["own_week"]:
+                plan["weeks"].setdefault(r["id"], plan["week"])
+            else:
+                plan["weeks"].pop(r["id"], None)
     plan_ids = [p["id"] for p in data["plans"]]
     if data.get("active_plan") not in plan_ids:
         data["active_plan"] = plan_ids[0]

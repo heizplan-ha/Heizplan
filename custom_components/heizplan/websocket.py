@@ -26,6 +26,7 @@ ROOM = vol.Schema(
         vol.Required("climate"): cv.entity_domain("climate"),
         vol.Optional("windows", default=[]): [cv.entity_domain("binary_sensor")],
         vol.Optional("levels"): {str: TEMP},
+        vol.Optional("own_week"): bool,
     },
     extra=vol.REMOVE_EXTRA,
 )
@@ -157,12 +158,12 @@ def ws_settings(hass, connection, msg):
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): "heizplan/week/save", vol.Required("plan_id"): str, vol.Required("room_id"): str, vol.Required("week"): WEEK}
+    {vol.Required("type"): "heizplan/week/save", vol.Required("plan_id"): str, vol.Optional("room_id"): vol.Any(None, str), vol.Required("week"): WEEK}
 )
 @websocket_api.require_admin
 @callback
 def ws_save_week(hass, connection, msg):
-    _guard(connection, msg, lambda: _engine(hass).save_week(msg["plan_id"], msg["room_id"], msg["week"]))
+    _guard(connection, msg, lambda: _engine(hass).save_week(msg["plan_id"], msg.get("room_id"), msg["week"]))
 
 
 @websocket_api.websocket_command(

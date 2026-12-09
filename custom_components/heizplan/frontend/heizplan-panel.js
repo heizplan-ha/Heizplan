@@ -146,6 +146,10 @@
   .plan-tab svg, .plan-edit svg { width: 18px; height: 18px; fill: currentColor; }
   .plan-edit { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; background: none; display: grid; place-items: center; color: var(--hp-muted); }
   .plan-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--hp-text) 6%, var(--hp-surface)); font-size: 14px; line-height: 1.4; }
+  .shared-week { margin-top: 14px; padding-bottom: 6px; border-bottom: 1px solid var(--hp-line); }
+  .shared-week .legend { margin-bottom: 14px; }
+  .own-note { margin: 0 0 6px; font-size: 13px; color: var(--hp-muted); }
+  .room .legend { margin-top: 6px; }
   .plan-note.quiet { background: none; padding: 4px 2px 0; color: var(--hp-muted); }
   .lv-edit-row { border-bottom: 1px solid var(--hp-line); padding: 14px 0; }
   .lv-edit-top { display: flex; gap: 8px; align-items: center; }
@@ -310,7 +314,48 @@
       if (!this._viewPlan || !this._data.plans.some((p) => p.id === this._viewPlan)) this._viewPlan = this._data.active_plan;
       return this._plan(this._viewPlan);
     }
-    _week(roomId) { return this._viewed().weeks[roomId]; }
+    _week(roomId) {
+      const plan = this._viewed();
+      const room = roomId ? this._data.rooms.find((r) => r.id === roomId) : null;
+      return room && room.own_week && plan.weeks[roomId] ? plan.weeks[roomId] : plan.week;
+    }
+
+    // Wochenbalken (gemeinsam: roomId = null)
+    _buildWeek(roomId) {
+      const w = { bands: {}, labels: {} };
+      w.el = h("div", { class: "week" });
+      const week = this._week(roomId);
+      for (const day of DAYS) {
+        const label = h("div", { class: "dl", text: DAY_SHORT[day] });
+        const band = h("button", { class: "band", "aria-label": `${DAY_LONG[day]} bearbeiten`, onclick: () => this._openDay(roomId, day) });
+        for (const seg of this._segments(week[day])) {
+          band.append(h("div", { class: "seg", style: `left:${seg.from / 14.4}%;width:${(seg.to - seg.from) / 14.4}%;background:${this._lvCol(seg.level).bg}` }));
+        }
+        w.bands[day] = band; w.labels[day] = label;
+        w.el.append(label, band);
+      }
+      w.el.append(h("div"), h("div", { class: "ticks" }, ["0", "6", "12", "18", "24"].map((t) => h("span", { text: t }))));
+      return w;
+    }
+
+    _nowLines(w, paused) {
+      if (!w) return;
+      const now = new Date();
+      const today = dayKey(now);
+      const pct = (now.getHours() * 60 + now.getMinutes()) / 14.4;
+      const showNow = this._viewed().id === this._data.active_plan;
+      w.el.classList.toggle("paused", !!paused);
+      for (const day of DAYS) {
+        const isToday = day === today;
+        w.bands[day].classList.toggle("today", isToday);
+        w.labels[day].classList.toggle("today", isToday);
+        let line = w.bands[day].querySelector(".now");
+        if (isToday && showNow) {
+          if (!line) { line = h("div", { class: "now" }); w.bands[day].append(line); }
+          line.style.left = `${pct}%`;
+        } else if (line) line.remove();
+      }
+    }
     set narrow(v) { this._narrow = v; if (this._menuBtn) this._menuBtn.narrow = v; }
     set panel(v) { this._panel = v; }
 
@@ -423,12 +468,20 @@
         h("button", { class: "plan-edit", "aria-label": `Plan „${viewed.name}“ umbenennen oder löschen`, onclick: () => this._openPlanEdit(viewed) }, svgIcon(ICON.edit)),
         h("button", { class: "plan-tab add", "aria-label": "Neuer Plan", onclick: () => this._openPlanNew(viewed) }, svgIcon(ICON.plus), "Plan"));
       const active = this._plan(d.active_plan);
+      const own = d.rooms.filter((r) => r.own_week).map((r) => r.name);
+      const scope = own.length ? `Gilt für alle Räume außer ${own.join(", ")}.` : "Gilt für alle Räume.";
       const note = viewed.id === active.id
-        ? h("div", { class: "plan-note quiet", text: d.plans.length > 1 ? `„${active.name}“ ist aktiv.` : `Plan „${active.name}“. Mit „Plan“ legst du weitere an, z. B. HomeOffice.` })
+        ? h("div", { class: "plan-note quiet", text: d.plans.length > 1 ? `„${active.name}“ ist aktiv. ${scope}` : `${scope} Mit „Plan“ legst du weitere Pläne an, etwa für Urlaubstage zu Hause.` })
         : h("div", { class: "plan-note" },
           h("span", { text: `Du siehst „${viewed.name}“. Aktiv ist „${active.name}“.` }),
           h("button", { class: "btn primary", onclick: (e) => this._call({ type: "heizplan/plan/activate", plan_id: viewed.id }, e.currentTarget) }, "Diesen Plan verwenden"));
-      return h("div", {}, bar, note);
+      this._shared = this._buildWeek(null);
+      const legend = h("div", { class: "legend" }, d.levels.map((l) => {
+        const temps = d.rooms.map((r) => r.levels[l.id]);
+        const lo = Math.min(...temps), hi = Math.max(...temps);
+        return h("span", {}, h("i", { style: `background:${this._colors(l.color).bg}` }), `${l.name} ${lo === hi ? fmtTemp(lo) : `${fmtTemp(lo)}–${fmtTemp(hi)}`}°`);
+      }));
+      return h("div", { class: "plan-block" }, bar, note, h("div", { class: "shared-week" }, this._shared.el, legend));
     }
 
     _queueLevel(room, level, value) {
@@ -452,28 +505,14 @@
       els.now = h("div", { class: "temp-now" });
       els.target = h("div", { class: "temp-target" });
       els.actions = h("div", { class: "room-actions" });
-      els.bands = {};
-      els.labels = {};
-      const week = h("div", { class: "week" });
-      els.week = week;
-      for (const day of DAYS) {
-        const label = h("div", { class: "dl", text: DAY_SHORT[day] });
-        const band = h("button", { class: "band", "aria-label": `${DAY_LONG[day]} bearbeiten`, onclick: () => this._openDay(room.id, day) });
-        for (const seg of this._segments(this._week(room.id)[day])) {
-          band.append(h("div", { class: "seg", style: `left:${seg.from / 14.4}%;width:${(seg.to - seg.from) / 14.4}%;background:${this._lvCol(seg.level).bg}` }));
-        }
-        els.bands[day] = band;
-        els.labels[day] = label;
-        week.append(label, band);
-      }
-      week.append(h("div"), h("div", { class: "ticks" }, ["0", "6", "12", "18", "24"].map((t) => h("span", { text: t }))));
+      els.own = room.own_week ? this._buildWeek(room.id) : null;
       const section = h("section", { class: "room" },
         h("div", { class: "room-head" },
           h("h2", { class: "room-name", text: room.name }),
           h("div", { class: "temps" }, els.now, els.target),
           els.state),
         els.actions,
-        week,
+        els.own ? [h("p", { class: "own-note", text: "Eigene Zeiten für diesen Raum" }), els.own.el] : null,
         h("div", { class: "legend" }, this._data.levels.map((l) => h("span", {}, h("i", { style: `background:${this._colors(l.color).bg}` }), `${l.name} ${fmtTemp(room.levels[l.id])}°`))));
       els.section = section;
       this._roomEls.set(room.id, els);
@@ -493,9 +532,8 @@
       if (!d || !this._built) return;
       this._renderModeBar();
 
-      const now = new Date();
-      const today = dayKey(now);
-      const nowPct = (now.getHours() * 60 + now.getMinutes()) / 14.4;
+      const activeView = this._viewed().id === d.active_plan;
+      this._nowLines(this._shared, activeView && d.mode.type === "away");
       for (const room of d.rooms) {
         const els = this._roomEls.get(room.id);
         if (!els) continue;
@@ -518,17 +556,7 @@
             : h("button", { class: "btn", onclick: () => this._openBoost(room), disabled: !st.available || ["window", "away"].includes(st.kind) }, "Boost"),
           h("button", { class: "btn quiet", onclick: () => this._openRoom(room) }, svgIcon(ICON.edit), "Raum bearbeiten"));
 
-        els.week.classList.toggle("paused", this._viewed().id === d.active_plan && st.kind !== "plan" && st.available !== false);
-        for (const day of DAYS) {
-          const isToday = day === today;
-          els.bands[day].classList.toggle("today", isToday);
-          els.labels[day].classList.toggle("today", isToday);
-          let line = els.bands[day].querySelector(".now");
-          if (isToday && this._viewed().id === d.active_plan) {
-            if (!line) { line = h("div", { class: "now" }); els.bands[day].append(line); }
-            line.style.left = `${nowPct}%`;
-          } else if (line) line.remove();
-        }
+        this._nowLines(els.own, activeView && st.kind !== "plan" && st.available !== false);
       }
     }
 
@@ -961,6 +989,13 @@
           h("label", { class: "field" }, h("span", { class: "lbl", text: "Name" }), nameIn),
           h("label", { class: "field" }, h("span", { class: "lbl", text: "Thermostat" }), sel),
           h("div", { class: "field" }, h("span", { class: "lbl", text: "Fenster in diesem Raum" }), winList),
+          (() => {
+            const cb = h("input", { type: "checkbox", checked: !!r.own_week });
+            cb.addEventListener("change", () => { r.own_week = cb.checked; });
+            return h("div", { class: "field" }, h("span", { class: "lbl", text: "Zeiten" }),
+              h("label", { class: "check" }, cb, "Eigene Zeiten für diesen Raum"),
+              h("p", { class: "hint", text: "Sonst gilt die gemeinsame Woche des Plans. Eigene Zeiten starten als Kopie davon, z. B. damit das Bad nur morgens warm wird." }));
+          })(),
           remove,
         ],
         foot: [h("button", { class: "btn", onclick: () => this._sheetClose() }, "Abbrechen"), save],
@@ -969,8 +1004,14 @@
 
     // ---- Tag bearbeiten
     _openDay(roomId, day) {
-      const room = this._data.rooms.find((r) => r.id === roomId);
-      if (!room) return;
+      const rooms = this._data.rooms;
+      const room = roomId ? rooms.find((r) => r.id === roomId) : null;
+      const tempOf = (lid) => {
+        if (room) return `${fmtTemp(room.levels[lid])}°`;
+        const t = rooms.map((r) => r.levels[lid]); const lo = Math.min(...t), hi = Math.max(...t);
+        return lo === hi ? `${fmtTemp(lo)}°` : `${fmtTemp(lo)}–${fmtTemp(hi)}°`;
+      };
+      if (roomId && !room) return;
       const plan = this._viewed();
       const ids = this._data.levels.map((l) => l.id);
       const blocks = clone(this._week(roomId)[day]);
@@ -993,7 +1034,7 @@
             "aria-pressed": String(i === selected),
             "aria-label": `${b.start} bis ${fromMin(to)}, ${this._lvName(b.level)}`,
             onclick: () => { selected = i; render(); },
-          }, wide ? h("b", { text: this._lvName(b.level) }) : null, wide ? `${fmtTemp(room.levels[b.level])}°` : null);
+          }, wide ? h("b", { text: this._lvName(b.level) }) : null, wide ? tempOf(b.level) : null);
           bar.append(blk);
         });
         for (let i = 1; i < blocks.length; i++) bar.append(handle(i));
@@ -1070,7 +1111,7 @@
           h("div", { class: "levels" }, ids.map((l) => h("button", {
             style: this._lvStyle(l), "aria-pressed": String(b.level === l),
             onclick: () => { b.level = l; render(); },
-          }, this._lvName(l), h("span", { text: `${fmtTemp(room.levels[l])}°` })))),
+          }, this._lvName(l), h("span", { text: tempOf(l) })))),
           h("div", { class: "detail-actions" },
             h("button", { class: "btn", disabled: to - from < 30, onclick: () => {
               const mid = Math.round((from + (to - from) / 2) / 15) * 15;
@@ -1110,14 +1151,14 @@
         for (const b of blocks) if (!merged.length || merged[merged.length - 1].level !== b.level) merged.push({ ...b });
         week[day] = merged;
         for (const dd of copyTo) week[dd] = clone(merged);
-        await this._call({ type: "heizplan/week/save", plan_id: plan.id, room_id: room.id, week }, e.currentTarget);
+        await this._call({ type: "heizplan/week/save", plan_id: plan.id, room_id: room ? room.id : null, week }, e.currentTarget);
         this._closeSheet();
         this._toast(copyTo.size ? `Gespeichert, auch für ${[...copyTo].map((x) => DAY_SHORT[x]).join(", ")}` : "Gespeichert");
       } }, "Speichern");
 
       render();
       this._openSheet({
-        title: this._data.plans.length > 1 ? `${DAY_LONG[day]}: ${room.name} (${plan.name})` : `${DAY_LONG[day]}: ${room.name}`,
+        title: `${DAY_LONG[day]}: ${room ? room.name : "alle Räume"}${this._data.plans.length > 1 ? ` (${plan.name})` : ""}`,
         guard: () => JSON.stringify(blocks) !== initial || copyTo.size > 0,
         body: [
           h("p", { class: "hint", text: "Block antippen und Stufe wählen. Die schwarzen Striche zwischen den Blöcken lassen sich ziehen." }),
