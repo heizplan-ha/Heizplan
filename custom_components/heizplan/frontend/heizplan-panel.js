@@ -66,6 +66,8 @@
     plus: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z",
     back: "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z",
     away: "M9 3h6a2 2 0 0 1 2 2v2h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2V5a2 2 0 0 1 2-2m0 2v2h6V5H9M5 9v9h14V9H5m4 2h2v5H9v-5m4 0h2v5h-2v-5z",
+    alert: "M12 2 1 21h22L12 2m0 4.3 7.53 13.2H4.47L12 6.3M11 10v5h2v-5h-2m0 6v2h2v-2h-2z",
+    bell: "M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2m6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z",
     trash: "M9 3v1H4v2h1v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6h1V4h-5V3H9m-2 3h10v13H7V6m2 2v9h2V8H9m4 0v9h2V8h-2z",
   };
 
@@ -304,6 +306,35 @@
   .days button[aria-pressed="true"] { background: var(--hp-text); color: var(--hp-surface); border-color: transparent; }
   .days button[disabled] { opacity: 1; background: color-mix(in srgb, var(--hp-text) 10%, var(--hp-surface)); color: var(--hp-muted); border-color: transparent; cursor: default; text-decoration: underline; text-underline-offset: 3px; }
 
+  .problems { display: flex; align-items: center; gap: 12px; width: 100%; margin: 0 0 12px; padding: 12px 12px 12px 14px; text-align: left;
+    background: var(--hp-surface); border: 1px solid var(--hp-line); border-left: 4px solid var(--error-color, #c62828); border-radius: 12px; }
+  .problems[hidden] { display: none; }
+  .problems > svg { width: 22px; height: 22px; flex: none; fill: var(--error-color, #c62828); }
+  .problems .txt { flex: 1; min-width: 0; font-size: 14px; line-height: 1.4; color: var(--hp-muted); }
+  .problems .txt b { display: block; font-size: 16px; font-weight: 500; color: var(--hp-text); margin-bottom: 2px; }
+  .problems .more { flex: none; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+  .room-alert { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+  .room-alert:empty { display: none; }
+  .room-alert button { display: flex; align-items: flex-start; gap: 8px; border: 0; background: none; padding: 2px 0; text-align: left; font-size: 14px; line-height: 1.4; color: var(--error-color, #c62828); min-height: 32px; }
+  .room-alert svg { width: 18px; height: 18px; flex: none; fill: currentColor; margin-top: 1px; }
+  .pb-item { padding: 14px 0; border-bottom: 1px solid var(--hp-line); }
+  .pb-item:last-child { border-bottom: 0; }
+  .pb-item b { display: block; font-size: 15px; font-weight: 500; margin-bottom: 4px; }
+  .pb-item p { margin: 0; font-size: 14px; line-height: 1.45; }
+  .pb-item .since { color: var(--hp-muted); font-size: 13px; margin-top: 4px; }
+  .pb-none { color: var(--hp-muted); line-height: 1.5; }
+  .al-kind { border-bottom: 1px solid var(--hp-line); padding: 4px 0 10px; }
+  .al-kind .check { border-bottom: 0; align-items: flex-start; padding-top: 12px; min-height: 0; }
+  .al-kind .check input { margin-top: 2px; flex: none; }
+  .al-kind .check span b { display: block; font-weight: 500; }
+  .al-kind .check span small { display: block; color: var(--hp-muted); font-size: 13px; line-height: 1.4; margin-top: 2px; }
+  .al-kind .stepper { border-bottom: 0; min-height: 44px; padding-left: 32px; }
+  .al-kind .stepper .name { font-size: 14px; color: var(--hp-muted); }
+  .al-kind.off .stepper { display: none; }
+  .notify-row { display: flex; gap: 8px; }
+  .q-lbl { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--hp-muted); }
+  .notify-row select { flex: 1; min-width: 0; }
+  .warn-note { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--error-color, #c62828); }
   .confirm { max-width: 420px; border-radius: 16px; margin: 16px; }
   .confirm .sheet-body p { margin: 4px 0 0; line-height: 1.5; }
   .toast { position: fixed; left: 50%; bottom: calc(20px + var(--hp-safe-bottom)); transform: translateX(-50%); z-index: 20; background: var(--hp-text); color: var(--hp-surface);
@@ -468,6 +499,7 @@
       this._built = true;
       this._roomEls.clear();
       this._shared = null;
+      this._problemKey = null;
       const main = this._main;
       main.replaceChildren();
       if (this._view === "setup") this._buildSetup(main);
@@ -479,8 +511,9 @@
     // ---- Startseite (Alltag)
     _buildHome(main) {
       const d = this._data;
+      this._problemBar = h("button", { class: "problems", hidden: true, onclick: () => this._openProblems() });
       this._modeBar = h("div", { class: "mode-bar" });
-      main.append(this._modeBar);
+      main.append(this._problemBar, this._modeBar);
       if (d.plans.length > 1) {
         main.append(h("div", { class: "switch", role: "radiogroup", "aria-label": "Plan" },
           d.plans.map((p) => h("button", {
@@ -514,6 +547,7 @@
       els.plus = h("button", { class: "round big", "aria-label": `${room.name} wärmer`, onclick: () => this._nudge(room, 1) }, svgIcon(ICON.plus));
       els.extra = h("div", { class: "room-extra" });
       els.dur = h("div", { class: "dur", hidden: true });
+      els.alert = h("div", { class: "room-alert" });
       const today = dayKey(new Date());
       els.strip = h("div", { class: "strip", "aria-hidden": "true" });
       for (const seg of this._segments(this._activeWeek(room.id)[today])) {
@@ -525,7 +559,7 @@
         h("div", { class: "home-grid" },
           h("div", { class: "home-left" }, h("h2", { class: "room-name", text: room.name }), els.now),
           h("div", { class: "home-set" }, h("span", { class: "set-lbl", text: "Ziel" }), h("div", { class: "set-ctrl" }, els.minus, els.val, els.plus))),
-        els.state, els.extra, els.dur, els.strip);
+        els.state, els.alert, els.extra, els.dur, els.strip);
       this._roomEls.set(room.id, els);
       return section;
     }
@@ -607,6 +641,7 @@
       for (const room of d.rooms) main.append(this._buildRoom(room));
       main.append(h("div", { class: "setup-actions" },
         h("button", { class: "btn", onclick: () => this._openRoom(null) }, svgIcon(ICON.plus), "Raum hinzufügen"),
+        h("button", { class: "btn", onclick: () => this._openAlerts() }, svgIcon(ICON.bell), "Warnungen"),
         h("button", { class: "btn", onclick: () => this._openSettings() }, svgIcon(ICON.gear), "Weitere Einstellungen")));
     }
 
@@ -713,6 +748,7 @@
         return;
       }
       this._renderModeBar();
+      this._renderProblems();
       const now = new Date();
       const pct = (now.getHours() * 60 + now.getMinutes()) / 14.4;
       for (const room of d.rooms) {
@@ -727,6 +763,12 @@
         const locked = !st.available || ["window", "away"].includes(st.kind);
         els.minus.disabled = locked; els.plus.disabled = locked;
         els.state.replaceChildren(...this._stackItems(st));
+        const mine = (d.problems || []).filter((p) => p.room_id === room.id && !(p.kind === "offline" && p.entity_id === room.climate));
+        const alertKey = mine.map((p) => p.key + p.text).join("|");
+        if (els.alertKey !== alertKey) {
+          els.alertKey = alertKey;
+          els.alert.replaceChildren(...mine.map((p) => h("button", { onclick: () => this._openProblems() }, svgIcon(ICON.alert), h("span", { text: p.text }))));
+        }
         els.extra.replaceChildren(...(["boost", "manual"].includes(st.kind)
           ? [h("button", { class: "btn quiet back-plan", onclick: (e) => { els.pending = undefined; els.durOpen = false; els.dur.hidden = true; this._resume(room, e.currentTarget); } }, "Zurück zum Plan"),
             h("button", { class: "btn quiet dur-btn", "aria-expanded": String(!!els.durOpen), onclick: () => this._openDur(room) }, "Dauer ändern")]
@@ -815,6 +857,7 @@
     // ------------------------------------------------------------ Blätter
     _openSheet({ title, body, foot, guard, cls }) {
       this._closeSheet(true);
+      this._sheetKind = null;
       if (this._toastEl) { this._toastEl.remove(); this._toastEl = null; }
       const close = async () => {
         if (guard && guard()) {
@@ -1079,6 +1122,113 @@
     }
 
     // ---- Einstellungen
+    // ---- Warnungen
+    _renderProblems() {
+      const bar = this._problemBar;
+      if (!bar) return;
+      const list = this._data.problems || [];
+      const key = list.map((p) => p.key + p.text).join("|");
+      if (key === this._problemKey) return;
+      this._problemKey = key;
+      bar.hidden = !list.length;
+      if (!list.length) { bar.replaceChildren(); return; }
+      const head = list.length === 1 ? list[0].label : `${list.length} Probleme an der Heizung`;
+      const sub = list.length === 1 ? list[0].text : list.map((p) => p.label).filter((v, i, a) => a.indexOf(v) === i).join(", ");
+      bar.setAttribute("aria-label", `${head}. Details anzeigen`);
+      bar.replaceChildren(svgIcon(ICON.alert), h("span", { class: "txt" }, h("b", { text: head }), sub), h("span", { class: "more", text: "Details" }));
+      if (this._sheetKind === "problems" && this._sheet) this._openProblems();
+    }
+
+    _openProblems() {
+      const list = this._data.problems || [];
+      const since = (iso) => {
+        const d = new Date(iso);
+        return `seit ${fmtUntil(iso).replace(/^morgen /, "")}${d.toDateString() === new Date().toDateString() ? " Uhr" : ""}`;
+      };
+      const body = list.length
+        ? list.map((p) => h("div", { class: "pb-item" }, h("b", { text: p.label }), h("p", { text: p.text }), /\bseit\b/.test(p.text) ? null : h("p", { class: "since", text: since(p.since) })))
+        : [h("p", { class: "pb-none", text: "Gerade ist alles in Ordnung." })];
+      const service = this._data.settings.notify_service;
+      body.push(h("p", { class: "hint", text: service
+        ? "Diese Liste steht auch in der Glocke von Home Assistant. Ist ein Problem behoben, verschwindet es von selbst."
+        : "Diese Liste steht auch in der Glocke von Home Assistant. Aufs Handy kommt noch nichts: unter Einrichten → Warnungen ein Handy wählen." }));
+      this._openSheet({
+        title: list.length === 1 ? "Ein Problem" : list.length ? `${list.length} Probleme` : "Keine Probleme",
+        body,
+        foot: [h("button", { class: "btn", onclick: () => { this._closeSheet(); this._show("setup"); this._openAlerts(); } }, svgIcon(ICON.bell), "Warnungen einstellen"),
+          h("button", { class: "btn primary", onclick: () => this._closeSheet() }, "Schließen")],
+      });
+      this._sheetKind = "problems";
+    }
+
+    async _openAlerts() {
+      if (!this._data) return;
+      const s = clone(this._data.settings);
+      s.alerts_off = s.alerts_off || [];
+      const initial = JSON.stringify(s);
+      let services = [];
+      try { services = await this._hass.callWS({ type: "heizplan/alerts/services" }); } catch (e) { services = []; }
+      const sel = h("select", { "aria-label": "Handy für Warnungen" },
+        h("option", { value: "", selected: !s.notify_service }, "Kein Handy, nur Glocke in Home Assistant"),
+        services.map((x) => h("option", { value: x.service, selected: x.service === s.notify_service }, x.label)),
+        s.notify_service && !services.some((x) => x.service === s.notify_service)
+          ? h("option", { value: s.notify_service, selected: true }, `${s.notify_service} (nicht gefunden)`) : null);
+      const testBtn = h("button", { class: "btn", disabled: !s.notify_service, onclick: async (e) => {
+        await this._call({ type: "heizplan/alerts/test", service: s.notify_service }, e.currentTarget);
+        this._toast("Testnachricht gesendet");
+      } }, "Test senden");
+      sel.addEventListener("change", () => { s.notify_service = sel.value; testBtn.disabled = !sel.value; });
+      const kinds = [
+        ["target", "Thermostat übernimmt nicht", "Das Thermostat steht nach dem Senden weiter auf einer anderen Temperatur.", ["alert_target_min", "Melden nach", 5, 5, 120, (x) => fmtMinutes(x)]],
+        ["cold", "Raum wird nicht warm", "Der Raum bleibt deutlich unter dem Ziel, obwohl geheizt werden soll.", ["alert_cold_min", "Melden nach", 30, 30, 480, (x) => fmtMinutes(x)], ["alert_cold_delta", "Ab so viel unter dem Ziel", 0.5, 0.5, 6, (x) => `${fmtTemp(x)} °C`]],
+        ["window", "Fenster lange offen", "Ein Fenster bleibt offen, während der Raum heizen sollte.", ["alert_window_min", "Melden nach", 5, 5, 240, (x) => fmtMinutes(x)]],
+        ["offline", "Gerät nicht erreichbar", "Thermostat oder Fenstersensor meldet sich nicht mehr.", ["alert_offline_min", "Melden nach", 10, 10, 480, (x) => fmtMinutes(x)]],
+        ["battery", "Akku schwach", "Gilt für die Thermostate und Fenstersensoren der Räume.", ["alert_battery", "Melden ab", 5, 5, 50, (x) => `${x} %`]],
+        ["error", "Heizplan hat ein Problem", "Ein Thermostat fehlt in Home Assistant oder die Steuerung hat einen Fehler.", null],
+      ];
+      const rows = kinds.map(([kind, title, desc, ...steps]) => {
+        const box = h("input", { type: "checkbox", checked: !s.alerts_off.includes(kind) });
+        const wrap = h("div", { class: `al-kind ${s.alerts_off.includes(kind) ? "off" : ""}` },
+          h("label", { class: "check" }, box, h("span", {}, h("b", { text: title }), h("small", { text: desc }))),
+          steps.filter(Boolean).map(([key, label, step, min, max, format]) => this._stepper(label, s[key], { step, min, max, format }, (v) => { s[key] = v; })));
+        box.addEventListener("change", () => {
+          s.alerts_off = box.checked ? s.alerts_off.filter((k) => k !== kind) : [...s.alerts_off, kind];
+          wrap.classList.toggle("off", !box.checked);
+        });
+        return wrap;
+      });
+      const qStart = h("input", { type: "time", value: s.quiet_start, "aria-label": "Nachtruhe ab", autocomplete: "off", "data-lpignore": "true" });
+      const qEnd = h("input", { type: "time", value: s.quiet_end, "aria-label": "Nachtruhe bis", autocomplete: "off", "data-lpignore": "true" });
+      qStart.addEventListener("input", () => { s.quiet_start = qStart.value; });
+      qEnd.addEventListener("input", () => { s.quiet_end = qEnd.value; });
+      const save = h("button", { class: "btn primary", onclick: async (e) => {
+        if (!/^\d\d:\d\d$/.test(s.quiet_start) || !/^\d\d:\d\d$/.test(s.quiet_end)) { this._toast("Bitte beide Uhrzeiten der Nachtruhe angeben."); return; }
+        const keys = ["notify_service", "alerts_off", "alert_battery", "alert_offline_min", "alert_window_min", "alert_cold_delta", "alert_cold_min", "alert_target_min", "quiet_start", "quiet_end"];
+        await this._call({ type: "heizplan/settings", settings: Object.fromEntries(keys.map((k) => [k, s[k]])) }, e.currentTarget);
+        this._closeSheet();
+        this._toast("Warnungen gespeichert");
+      } }, "Speichern");
+      const err = this._data.notify_error;
+      this._openSheet({
+        title: "Warnungen",
+        guard: () => JSON.stringify(s) !== initial,
+        body: [
+          h("div", { class: "field" }, h("span", { class: "lbl", text: "Aufs Handy über die Companion App" }),
+            h("div", { class: "notify-row" }, sel, testBtn),
+            err ? h("p", { class: "warn-note", text: `Letzte Nachricht kam nicht an: ${err}` }) : null,
+            h("p", { class: "hint", text: "Probleme stehen immer auch in der Glocke von Home Assistant und oben auf der Seite Heizung." })),
+          h("div", { class: "field" }, h("span", { class: "lbl", text: "Was gemeldet wird" }), rows),
+          h("div", { class: "field" }, h("span", { class: "lbl", text: "Nachtruhe" }),
+            h("div", { class: "row2" },
+              h("label", { class: "q-lbl" }, h("span", { text: "von" }), qStart),
+              h("label", { class: "q-lbl" }, h("span", { text: "bis" }), qEnd)),
+            h("p", { class: "hint", text: "In dieser Zeit kommt nichts aufs Handy. Was dann noch offen ist, kommt am Ende der Nachtruhe gesammelt, und offene Probleme erinnern dort einmal am Tag. Gleiche Uhrzeiten schalten die Nachtruhe ab." })),
+        ],
+        foot: [h("button", { class: "btn", onclick: () => this._sheetClose() }, "Abbrechen"), save],
+      });
+      this._sheetKind = "alerts";
+    }
+
     _openSettings() {
       if (!this._data) return;
       const s = clone(this._data.settings);

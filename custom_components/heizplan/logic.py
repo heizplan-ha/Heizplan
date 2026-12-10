@@ -31,6 +31,17 @@ DEFAULT_SETTINGS = {
     "away_temp": 16.0,
     "manual_hours": 2.0,
     "window_delay": 60,
+    # Warnungen (siehe alerts.py)
+    "notify_service": "",
+    "alerts_off": [],
+    "alert_battery": 10,
+    "alert_offline_min": 30,
+    "alert_window_min": 30,
+    "alert_cold_delta": 2.0,
+    "alert_cold_min": 120,
+    "alert_target_min": 15,
+    "quiet_start": "22:00",
+    "quiet_end": "07:00",
 }
 
 MODES = ["plan", "away"]

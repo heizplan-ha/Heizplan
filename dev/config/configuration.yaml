@@ -30,6 +30,8 @@ input_boolean:
     name: Fenster Schlafzimmer
   fenster_wohnzimmer:
     name: Fenster Wohnzimmer
+  funk_aus:
+    name: Funk aus (Fenster Wohnzimmer nicht erreichbar)
 
 input_number:
   temp_bad: {min: 5, max: 30, step: 0.1, initial: 19.3}
@@ -63,6 +65,7 @@ template:
       - name: Fenster Wohnzimmer
         device_class: window
         state: "{{ is_state('input_boolean.fenster_wohnzimmer', 'on') }}"
+        availability: "{{ not is_state('input_boolean.funk_aus', 'on') }}"
 
 climate:
   - platform: generic_thermostat
@@ -92,3 +95,9 @@ climate:
     target_temp: 18
     target_temp_step: 0.5
     initial_hvac_mode: heat
+
+# Warnungen testen: Nachrichten landen in /tmp/heizplan-test-notify.log
+command_line:
+  - notify:
+      name: testhandy
+      command: "cat >> /tmp/heizplan-test-notify.log"

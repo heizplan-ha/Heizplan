@@ -12,10 +12,12 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
-from . import logic
+from . import alerts, logic
 from .const import DOMAIN, SIGNAL_UPDATE
 
 TEMP = vol.All(vol.Coerce(float), vol.Range(min=5, max=30))
+HHMM = vol.Match(r"^([01]\d|2[0-3]):[0-5]\d$")
+MINUTES = vol.All(vol.Coerce(int), vol.Range(min=1, max=24 * 60))
 
 BLOCK = vol.Schema({vol.Required("start"): str, vol.Required("level"): str})
 WEEK = {vol.Required(d): [BLOCK] for d in logic.DAYS}
@@ -61,6 +63,8 @@ def async_register(hass: HomeAssistant) -> None:
         ws_plan_delete,
         ws_plan_activate,
         ws_manual,
+        ws_alert_services,
+        ws_alert_test,
     ):
         websocket_api.async_register_command(hass, handler)
 
@@ -149,6 +153,16 @@ def ws_resume(hass, connection, msg):
             vol.Optional("away_temp"): TEMP,
             vol.Optional("manual_hours"): vol.All(vol.Coerce(float), vol.Range(min=0.25, max=24)),
             vol.Optional("window_delay"): vol.All(vol.Coerce(int), vol.Range(min=0, max=1800)),
+            vol.Optional("notify_service"): vol.All(str, vol.Length(max=100)),
+            vol.Optional("alerts_off"): [vol.In(alerts.KINDS)],
+            vol.Optional("alert_battery"): vol.All(vol.Coerce(int), vol.Range(min=1, max=50)),
+            vol.Optional("alert_offline_min"): MINUTES,
+            vol.Optional("alert_window_min"): MINUTES,
+            vol.Optional("alert_cold_delta"): vol.All(vol.Coerce(float), vol.Range(min=0.5, max=10)),
+            vol.Optional("alert_cold_min"): MINUTES,
+            vol.Optional("alert_target_min"): MINUTES,
+            vol.Optional("quiet_start"): HHMM,
+            vol.Optional("quiet_end"): HHMM,
         },
     }
 )
@@ -232,3 +246,22 @@ def ws_manual(hass, connection, msg):
         _engine(hass).set_manual(msg["room_id"], msg["temp"], msg.get("minutes"), until, msg.get("mode"))
 
     _guard(connection, msg, run)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "heizplan/alerts/services"})
+@websocket_api.require_admin
+@callback
+def ws_alert_services(hass, connection, msg):
+    _guard(connection, msg, lambda: _engine(hass).watcher.services())
+
+
+@websocket_api.websocket_command({vol.Required("type"): "heizplan/alerts/test", vol.Required("service"): str})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_alert_test(hass, connection, msg):
+    try:
+        await _engine(hass).watcher.async_test(msg["service"])
+    except Exception as err:  # noqa: BLE001
+        connection.send_error(msg["id"], "invalid", str(err) or type(err).__name__)
+        return
+    connection.send_result(msg["id"])

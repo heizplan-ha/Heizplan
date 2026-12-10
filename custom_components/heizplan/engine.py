@@ -21,6 +21,7 @@ from homeassistant.util import dt as dt_util
 
 from . import logic
 from .const import SIGNAL_UPDATE, STORAGE_KEY, STORAGE_VERSION, TICK_SECONDS
+from .watch import AlertWatcher
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -51,6 +52,7 @@ class HeizplanEngine:
         self._unsub_state = None
         self._unsub_tick = None
         self._pending_calls: list = []
+        self.watcher = AlertWatcher(hass, self)
 
     # ------------------------------------------------------------------ Laden
     async def async_load(self) -> None:
@@ -67,6 +69,7 @@ class HeizplanEngine:
             "mode": logic.normalize_mode(stored.get("mode"), settings),
             "overrides": stored.get("overrides", {}),
         }
+        await self.watcher.async_load()
 
     def _save(self) -> None:
         self.store.async_delay_save(lambda: self.data, 1)
@@ -92,6 +95,7 @@ class HeizplanEngine:
 
     # ---------------------------------------------------------- Abonnements
     def _resubscribe(self) -> None:
+        self.watcher.invalidate()
         if self._unsub_state:
             self._unsub_state()
             self._unsub_state = None
@@ -192,9 +196,20 @@ class HeizplanEngine:
 
         new_status: dict[str, dict[str, Any]] = {}
         for room in self.data["rooms"]:
-            new_status[room["id"]] = self._evaluate_room(room, now)
-        if new_status != self.status:
-            self.status = new_status
+            try:
+                new_status[room["id"]] = self._evaluate_room(room, now)
+                self.watcher.room_error(room["id"], None)
+            except Exception as err:  # noqa: BLE001 – ein Raum darf die anderen nicht aufhalten
+                _LOGGER.exception("Fehler bei der Auswertung von %s", room.get("name"))
+                self.watcher.room_error(room["id"], str(err) or type(err).__name__)
+                new_status[room["id"]] = self.status.get(room["id"], {})
+        notify = new_status != self.status
+        self.status = new_status
+        try:
+            notify = self.watcher.update(now) or notify
+        except Exception:  # noqa: BLE001 – Warnungen dürfen die Steuerung nie stören
+            _LOGGER.exception("Fehler bei den Heizplan-Warnungen")
+        if notify:
             async_dispatcher_send(self.hass, SIGNAL_UPDATE)
 
     def _evaluate_room(self, room: dict[str, Any], now: datetime) -> dict[str, Any]:
@@ -256,15 +271,22 @@ class HeizplanEngine:
         self._sent[room["id"]] = (temp, now)
         self._recent.setdefault(room["id"], []).append((temp, now))
         _LOGGER.debug("%s: setze %s °C", room.get("name"), temp)
-        self.hass.async_create_task(
-            self.hass.services.async_call(
+        self.hass.async_create_task(self._set_temperature(room, temp, context))
+
+    async def _set_temperature(self, room, temp: float, context: Context) -> None:
+        try:
+            await self.hass.services.async_call(
                 "climate",
                 "set_temperature",
                 {"entity_id": room["climate"], "temperature": temp},
                 context=context,
-                blocking=False,
+                blocking=True,
             )
-        )
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("%s: Temperatur setzen fehlgeschlagen: %s", room.get("name"), err)
+            self.watcher.call_failed(room["id"], str(err) or type(err).__name__, dt_util.now())
+        else:
+            self.watcher.call_ok(room["id"])
 
     # -------------------------------------------------------------- Aktionen
     def level_ids(self) -> list[str]:
@@ -499,4 +521,6 @@ class HeizplanEngine:
             "palette": logic.PALETTE,
             "overrides": self.data["overrides"],
             "status": self.status,
+            "problems": self.watcher.snapshot(),
+            "notify_error": self.watcher.notify_error,
         }
