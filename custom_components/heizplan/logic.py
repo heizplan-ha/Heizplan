@@ -31,6 +31,7 @@ DEFAULT_SETTINGS = {
     "away_temp": 16.0,
     "manual_hours": 2.0,
     "window_delay": 60,
+    "window_after_min": 5,
     # Warnungen (siehe alerts.py)
     "notify_service": "",
     "alerts_off": [],
@@ -290,3 +291,31 @@ def migrate(stored: dict[str, Any]) -> dict[str, Any]:
     if data.get("active_plan") not in plan_ids:
         data["active_plan"] = plan_ids[0]
     return data
+
+
+def after_close_starts(
+    open_since: datetime,
+    closed: datetime,
+    delay: timedelta,
+    after: timedelta,
+    prev_closed: datetime | None,
+) -> bool:
+    """Startet beim Schließen eines Fensters eine Nachlaufzeit?
+
+    Ja, wenn das Fenster lange genug offen war, dass die Heizung aus ging, oder wenn es
+    während eines noch laufenden Nachlaufs kurz wieder geöffnet wurde.
+    """
+    if after <= timedelta(0):
+        return False
+    if closed - open_since >= delay:
+        return True
+    return prev_closed is not None and open_since < prev_closed + after
+
+
+def after_close_until(closed_times: list[datetime], after: timedelta, now: datetime) -> datetime | None:
+    """Ende des längsten noch laufenden Nachlaufs, sonst None."""
+    if after <= timedelta(0):
+        return None
+    ends = [t + after for t in closed_times if now < t + after]
+    return max(ends) if ends else None
+

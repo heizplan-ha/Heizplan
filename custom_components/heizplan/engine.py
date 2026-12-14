@@ -8,8 +8,8 @@ import logging
 from typing import Any
 import uuid
 
-from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import Context, Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import Context, Event, EventStateChangedData, HomeAssistant, State, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_call_later,
@@ -52,6 +52,8 @@ class HeizplanEngine:
         self._unsub_state = None
         self._unsub_tick = None
         self._pending_calls: list = []
+        # Fenster, die nach dem Schließen noch nachlaufen: Entität -> Zeitpunkt des Schließens
+        self._closed_at: dict[str, datetime] = {}
         self.watcher = AlertWatcher(hass, self)
 
     # ------------------------------------------------------------------ Laden
@@ -125,7 +127,25 @@ class HeizplanEngine:
                 delay = float(self.data["settings"]["window_delay"]) + 1
                 cancel = async_call_later(self.hass, delay, self._delayed_evaluate)
                 self._pending_calls.append(cancel)
+            elif entity_id in room.get("windows", []) and new and old and old.state == STATE_ON and new.state == STATE_OFF:
+                self._window_closed(entity_id, old, new)
         self.async_evaluate()
+
+    def _after_close(self) -> timedelta:
+        return timedelta(minutes=float(self.data["settings"].get("window_after_min", 0)))
+
+    def _window_closed(self, entity_id: str, old: State, new: State) -> None:
+        """Fenster zu: Nachlaufzeit starten, wenn die Heizung wegen des Fensters aus war."""
+        after = self._after_close()
+        if after <= timedelta(0):
+            self._closed_at.pop(entity_id, None)
+            return
+        delay = timedelta(seconds=float(self.data["settings"]["window_delay"]))
+        if not logic.after_close_starts(old.last_changed, new.last_changed, delay, after, self._closed_at.get(entity_id)):
+            return
+        self._closed_at[entity_id] = new.last_changed
+        cancel = async_call_later(self.hass, after.total_seconds() + 1, self._delayed_evaluate)
+        self._pending_calls.append(cancel)
 
     @callback
     def _delayed_evaluate(self, _now: datetime) -> None:
@@ -173,6 +193,15 @@ class HeizplanEngine:
                 return True
         return False
 
+    def _window_after_until(self, room: dict[str, Any], now: datetime) -> datetime | None:
+        """Ende der Nachlaufzeit, falls ein Fenster dieses Raums gerade nachläuft."""
+        after = self._after_close()
+        windows = room.get("windows", [])
+        for entity_id in [e for e in windows if e in self._closed_at]:
+            if logic.after_close_until([self._closed_at[entity_id]], after, now) is None:
+                del self._closed_at[entity_id]
+        return logic.after_close_until([self._closed_at[e] for e in windows if e in self._closed_at], after, now)
+
     def _any_window_on(self, room: dict[str, Any]) -> bool:
         return any(
             (s := self.hass.states.get(e)) is not None and s.state == STATE_ON
@@ -218,13 +247,14 @@ class HeizplanEngine:
         attrs = state.attributes if state else {}
         off_temp = float(attrs.get("min_temp", 5.0))
         window_open = self._window_open(room, now)
+        after_until = None if window_open else self._window_after_until(room, now)
         desired = logic.desired_state(
             room,
             self.week_for(room["id"]),
             self.data["settings"],
             self.data["mode"],
             self.data["overrides"].get(room["id"]),
-            window_open,
+            window_open or after_until is not None,
             off_temp,
             now,
         )
@@ -255,7 +285,8 @@ class HeizplanEngine:
                 for layer in desired["below"]
             ],
             "window_open": window_open,
-            "window_pending": not window_open and self._any_window_on(room),
+            "window_after_until": _iso(after_until),
+            "window_pending": not window_open and after_until is None and self._any_window_on(room),
         }
 
     def _apply(self, room, state, temp: float, now: datetime) -> None:

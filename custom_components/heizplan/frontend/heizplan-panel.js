@@ -799,7 +799,7 @@
     _layerText(l) {
       const until = l.until ? ` bis ${fmtUntil(l.until)}` : "";
       switch (l.kind) {
-        case "window": return "Fenster offen: Heizung aus";
+        case "window": return l.after ? `Fenster zu: Heizung ab ${fmtUntil(l.after)} wieder an` : "Fenster offen: Heizung aus";
         case "away": return `Abwesend ${fmtTemp(l.temp)} °C${l.until ? until : ", bis auf Weiteres"}`;
         case "boost": return `Boost ${fmtTemp(l.temp)} °C${until}`;
         case "manual": return `Von Hand ${fmtTemp(l.temp)} °C${l.until ? until : ", bis auf Weiteres"}`;
@@ -809,7 +809,7 @@
 
     _layerColor(l) {
       if (l.kind === "plan") return this._lvCol(l.level).bg;
-      if (l.kind === "window") return "var(--error-color, #c62828)";
+      if (l.kind === "window") return l.after ? "var(--hp-off)" : "var(--error-color, #c62828)";
       if (l.kind === "boost") return PALETTE.orange[0];
       if (l.kind === "away") return "var(--hp-off)";
       return "var(--hp-muted)";
@@ -818,8 +818,8 @@
     _stackItems(st) {
       if (!st || st.available === undefined) return [];
       if (!st.available) return [h("li", { class: "on alert" }, h("span", { text: "Thermostat nicht erreichbar" }))];
-      const active = { kind: st.kind, temp: st.desired, level: st.level, until: st.until };
-      const items = [h("li", { class: `on ${st.kind === "window" ? "alert" : ""}` },
+      const active = { kind: st.kind, temp: st.desired, level: st.level, until: st.until, after: st.kind === "window" ? st.window_after_until : null };
+      const items = [h("li", { class: `on ${st.kind === "window" && !active.after ? "alert" : ""}` },
         h("span", { class: "dot", style: `background:${this._layerColor(active)}` }),
         h("span", { text: this._layerText(active) + (st.window_pending ? " (Fenster offen, gleich aus)" : "") }))];
       for (const l of st.below || []) {
@@ -1234,7 +1234,7 @@
       const s = clone(this._data.settings);
       const initial = JSON.stringify(s);
       const save = h("button", { class: "btn primary", onclick: async (e) => {
-        await this._call({ type: "heizplan/settings", settings: { manual_hours: s.manual_hours, window_delay: s.window_delay } }, e.currentTarget);
+        await this._call({ type: "heizplan/settings", settings: { manual_hours: s.manual_hours, window_delay: s.window_delay, window_after_min: s.window_after_min ?? 5 } }, e.currentTarget);
         this._closeSheet();
         this._toast("Einstellungen gespeichert");
       } }, "Speichern");
@@ -1248,6 +1248,9 @@
           h("div", { class: "field" },
             this._stepper("Fenster-Wartezeit", s.window_delay, { step: 15, min: 0, max: 600, format: (x) => `${x} s` }, (v) => { s.window_delay = v; }),
             h("p", { class: "hint", text: "So lange muss ein Fenster offen sein, bis die Heizung im Raum ausgeht. Kurzes Lüften bleibt so ohne Wirkung." })),
+          h("div", { class: "field" },
+            this._stepper("Nachlauf nach dem Schließen", s.window_after_min ?? 5, { step: 1, min: 0, max: 30, format: (x) => (x ? fmtMinutes(x) : "aus") }, (v) => { s.window_after_min = v; }),
+            h("p", { class: "hint", text: "So lange bleibt die Heizung noch aus, nachdem das Fenster wieder zu ist. Wände und Möbel wärmen die frische Luft in der Zeit schon etwas an." })),
         ],
         foot: [h("button", { class: "btn", onclick: () => this._sheetClose() }, "Abbrechen"), save],
       });

@@ -9,7 +9,7 @@ Wochenpläne für Heizkörperthermostate, ähnlich wie bei Netatmo. Die Oberflä
 - **Abwesend:** alle Räume auf eine Temperatur (7 °C als Frostschutz), bis auf Weiteres, für eine Dauer oder bis zu einem Zeitpunkt
 - **Boost:** einen Raum für 30 Minuten bis 3 Stunden wärmer stellen
 - **Hand-Änderung:** Wer am Thermostat dreht, bekommt diese Temperatur für 2 Stunden (einstellbar), danach gilt wieder der Plan
-- **Fenster offen:** Ist ein zugeordneter Fensterkontakt länger als 60 Sekunden offen, geht die Heizung im Raum aus
+- **Fenster offen:** Ist ein zugeordneter Fensterkontakt länger als 60 Sekunden offen, geht die Heizung im Raum aus. Nach dem Schließen bleibt sie noch 5 Minuten aus, damit Wände und Möbel die frische Luft erst etwas anwärmen (beides unter Einrichten → Weitere Einstellungen änderbar)
 - **Warnungen:** Heizplan meldet, wenn ein Thermostat die Temperatur nicht übernimmt, ein Raum nicht warm wird, ein Fenster lange offen steht, ein Akku schwach ist oder ein Gerät nicht erreichbar ist. Die Meldungen stehen in der Glocke von Home Assistant, oben auf der Seite „Heizung“ und auf Wunsch per Companion App auf dem Handy. Nachts werden sie gesammelt, und offene Probleme erinnern einmal am Tag. Schwellen und Nachtruhe stellst du unter Einrichten → Warnungen ein
 
 Vorrang, wenn mehreres gleichzeitig gilt: Fenster offen, dann Abwesend, dann Boost oder Hand-Änderung (die jüngere gilt), zuletzt der Wochenplan. Pro Raum zeigt die Seite, was gerade gilt und was darunter ruht.

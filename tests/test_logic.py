@@ -191,3 +191,32 @@ def test_migration_gemeinsame_woche():
     assert [r["own_week"] for r in neu["rooms"]] == [False, False, True]
     assert list(plan["weeks"]) == ["c"]
     assert logic.migrate(neu) == neu
+
+
+# ---------------------------------------------------------------- Nachlauf nach dem Fenster
+def _t(minute, second=0):
+    return datetime(2026, 12, 14, 12, minute, second, tzinfo=TZ)
+
+
+def test_after_close_starts_only_after_heating_was_off():
+    delay, after = timedelta(seconds=60), timedelta(minutes=5)
+    # 10 Minuten gelüftet: Nachlauf startet
+    assert logic.after_close_starts(_t(0), _t(10), delay, after, None)
+    # nur 30 s auf: Heizung war nie aus, kein Nachlauf
+    assert not logic.after_close_starts(_t(0), _t(0, 30), delay, after, None)
+    # Nachlauf aus (0 Minuten)
+    assert not logic.after_close_starts(_t(0), _t(10), delay, timedelta(0), None)
+    # während des Nachlaufs kurz wieder auf: Nachlauf beginnt von vorn
+    assert logic.after_close_starts(_t(12), _t(12, 20), delay, after, _t(10))
+    # kurz auf, nachdem der Nachlauf schon vorbei war: nichts
+    assert not logic.after_close_starts(_t(16), _t(16, 20), delay, after, _t(10))
+
+
+def test_after_close_until():
+    after = timedelta(minutes=5)
+    assert logic.after_close_until([_t(10)], after, _t(12)) == _t(15)
+    assert logic.after_close_until([_t(10)], after, _t(15)) is None
+    # zwei Fenster: das später geschlossene bestimmt das Ende
+    assert logic.after_close_until([_t(10), _t(13)], after, _t(14)) == _t(18)
+    assert logic.after_close_until([_t(10)], timedelta(0), _t(11)) is None
+    assert logic.after_close_until([], after, _t(11)) is None

@@ -153,6 +153,7 @@ def ws_resume(hass, connection, msg):
             vol.Optional("away_temp"): TEMP,
             vol.Optional("manual_hours"): vol.All(vol.Coerce(float), vol.Range(min=0.25, max=24)),
             vol.Optional("window_delay"): vol.All(vol.Coerce(int), vol.Range(min=0, max=1800)),
+            vol.Optional("window_after_min"): vol.All(vol.Coerce(int), vol.Range(min=0, max=60)),
             vol.Optional("notify_service"): vol.All(str, vol.Length(max=100)),
             vol.Optional("alerts_off"): [vol.In(alerts.KINDS)],
             vol.Optional("alert_battery"): vol.All(vol.Coerce(int), vol.Range(min=1, max=50)),
