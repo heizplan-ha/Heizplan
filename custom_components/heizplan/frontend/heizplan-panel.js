@@ -96,6 +96,118 @@
     return `${hours.toLocaleString("de-DE")} Std.`;
   }
 
+  // ---------------------------------------------------------- Bewegungen
+  // Kurze Antworten auf eine Bedienung. Wer im System „Bewegung reduzieren“ gewählt hat, sieht sofort den Endzustand.
+  const WEICH = "cubic-bezier(.22, 1, .36, 1)";
+  const ruhig = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // Markierung gleitet zum gewählten Knopf. Der letzte Ort steht in „orte“ und überlebt den Neuaufbau der Seite.
+  const orte = {};
+  function markieren(bar, active, key, cls = "") {
+    if (!active) return;
+    const old = bar.querySelector(".pill");
+    if (old && old.parentNode === active) return;
+    if (old) old.remove();
+    const pill = h("i", { class: `pill ${cls}`, "aria-hidden": "true" });
+    active.append(pill);
+    const br = bar.getBoundingClientRect(), pr = pill.getBoundingClientRect();
+    if (!br.width) return;
+    const now = { l: pr.left - br.left + bar.scrollLeft, r: pr.right - br.left + bar.scrollLeft };
+    const from = orte[key];
+    orte[key] = now;
+    if (!from || ruhig() || (Math.abs(from.l - now.l) < 1 && Math.abs(from.r - now.r) < 1)) return;
+    const right = now.l > from.l, lead = { duration: 230, easing: WEICH }, trail = { duration: 380, easing: WEICH };
+    const cs = getComputedStyle(pill), l0 = parseFloat(cs.left) || 0, r0 = parseFloat(cs.right) || 0;
+    pill.animate([{ left: `${l0 + from.l - now.l}px` }, { left: `${l0}px` }], right ? trail : lead);
+    pill.animate([{ right: `${r0 + now.r - from.r}px` }, { right: `${r0}px` }], right ? lead : trail);
+  }
+
+  // Nur die geänderten Ziffern rollen, nach oben bei mehr, nach unten bei weniger
+  function rollen(el, text) {
+    const old = el.hpZiel || el.textContent;
+    if (old === text) return;
+    clearTimeout(el.hpUhr);
+    el.hpZiel = null;
+    if (ruhig() || !/\d/.test(old) || !/\d/.test(text) || !el.offsetParent) { el.textContent = text; return; }
+    const num = (x) => Number(x.replace(/[^\d,]/g, "").replace(",", "."));
+    const up = num(text) >= num(old);
+    const wheel = h("span", { class: "roll", "aria-hidden": "true" });
+    [...text].forEach((c, i) => {
+      const a = old[old.length - text.length + i] || " ";
+      if (a === c) { wheel.append(h("span", { text: c })); return; }
+      const cell = h("span", {}, (up ? [a, c] : [c, a]).map((x) => h("span", { text: x })));
+      const top = { transform: "translateY(0)" }, down = { transform: "translateY(-1.2em)" };
+      cell.animate(up ? [top, down] : [down, top], { duration: 380, delay: (text.length - 1 - i) * 40, easing: WEICH, fill: "both" });
+      wheel.append(cell);
+    });
+    el.hpZiel = text;
+    el.replaceChildren(wheel, h("span", { class: "sr", text }));
+    el.hpUhr = setTimeout(() => { el.hpZiel = null; el.textContent = text; }, 400 + text.length * 40);
+  }
+
+  // Feld wächst aus dem Knopf, der es öffnet
+  function aufgehen(el, trigger) {
+    if (ruhig()) return;
+    const f = el.getBoundingClientRect(), t = trigger && trigger.isConnected ? trigger.getBoundingClientRect() : f;
+    el.style.transformOrigin = `${t.left + t.width / 2 - f.left}px 0`;
+    el.animate([{ opacity: 0, transform: "scale(.92)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: WEICH });
+  }
+
+  // Knopf füllt sich beim Halten, Loslassen leert ihn. Leertaste/Enter halten geht auch.
+  // Ein Klick ohne Zeiger und Taste kommt von Bedienhilfen und gilt sofort.
+  function halten(btn, done) {
+    let on = false, level = 0, last = 0, running = false, input = 0;
+    const frame = (t) => {
+      if (!btn.isConnected) return;
+      level = Math.max(0, Math.min(1, level + (t - last) / (on ? 850 : -200)));
+      last = t;
+      btn.style.setProperty("--stand", level);
+      if (level >= 1) { done(); return; }
+      if (on || level > 0) requestAnimationFrame(frame); else running = false;
+    };
+    const start = () => { input = performance.now(); on = true; if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); } };
+    const stop = () => { if (on) input = performance.now(); on = false; };
+    const isKey = (e) => e.key === " " || e.key === "Enter";
+    btn.addEventListener("pointerdown", (e) => { if (e.button === 0) start(); });
+    for (const n of ["pointerup", "pointerleave", "pointercancel", "blur"]) btn.addEventListener(n, stop);
+    btn.addEventListener("keydown", (e) => { if (isKey(e)) { e.preventDefault(); if (!e.repeat) start(); } });
+    btn.addEventListener("keyup", (e) => { if (isKey(e)) { e.preventDefault(); stop(); } });
+    btn.addEventListener("contextmenu", (e) => e.preventDefault());
+    btn.addEventListener("click", (e) => { if (e.detail === 0 && performance.now() - input > 1000) done(); });
+  }
+
+  // Zeit-Schild am Griff neigt sich beim Ziehen gegen die Bewegung und pendelt aus
+  function neigen(tip) {
+    let angle = 0, speed = 0, goal = 0, lastX = null, lastT = 0, id = 0;
+    const frame = () => {
+      if (performance.now() - lastT > 60) goal = 0;
+      speed = (speed + (goal - angle) * 0.14) * 0.78;
+      angle += speed;
+      tip.style.transform = `rotate(${angle.toFixed(2)}deg)`;
+      if (tip.isConnected && (Math.abs(angle) > 0.05 || Math.abs(speed) > 0.05 || goal)) id = requestAnimationFrame(frame);
+      else { id = 0; tip.style.transform = ""; }
+    };
+    return (x) => {
+      const t = performance.now();
+      if (lastX !== null && t > lastT && !ruhig()) {
+        goal = Math.max(-16, Math.min(16, ((lastX - x) / (t - lastT)) * 14));
+        if (!id) id = requestAnimationFrame(frame);
+      }
+      lastX = x; lastT = t;
+    };
+  }
+
+  // Schalter: Knopf streckt sich beim Umlegen
+  function schalter(checked) {
+    const s = h("input", { type: "checkbox", role: "switch", class: "schalter", checked });
+    s.addEventListener("change", () => {
+      if (ruhig()) return;
+      const off = { left: "3px", width: "22px" }, on = { left: "21px", width: "22px" }, wide = { left: "5px", width: "36px", offset: 0.4 };
+      try { s.animate(s.checked ? [off, wide, on] : [on, wide, off], { duration: 280, easing: "ease-out", pseudoElement: "::before" }); } catch (e) { /* ohne Bewegung */ }
+    });
+    return s;
+  }
+
   // ------------------------------------------------------------------ CSS
   const CSS = `
   :host {
@@ -143,7 +255,12 @@
   .plans { display: flex; align-items: center; gap: 8px; margin: 22px 0 0; overflow-x: auto; padding: 2px 2px 4px; scrollbar-width: none; }
   .plans::-webkit-scrollbar { display: none; }
   .plan-tab { flex: none; border: 1px solid var(--hp-line); background: var(--hp-surface); border-radius: 999px; min-height: 40px; padding: 0 14px; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; }
-  .plan-tab[aria-selected="true"] { background: var(--hp-text); color: var(--hp-surface); border-color: transparent; font-weight: 500; }
+  .plan-tab[aria-selected="true"] { background: none; color: var(--hp-surface); border-color: transparent; font-weight: 500; }
+  .plans, .switch { position: relative; isolation: isolate; }
+  .plan-tab, .switch .sw, .lv-tab { position: relative; }
+  .pill { position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--hp-text); pointer-events: none; }
+  .plan-tab .pill { inset: -1px; }
+  .pill.line { inset: auto 0 -1px; height: 3px; z-index: 1; border-radius: 0; }
   .plan-tab .act { width: 8px; height: 8px; border-radius: 50%; background: #3fa34d; flex: none; }
   .plan-tab.add { padding: 0 10px; }
   .plan-tab svg, .plan-edit svg { width: 18px; height: 18px; fill: currentColor; }
@@ -154,7 +271,7 @@
   .btn.away-btn.wide { width: 100%; justify-content: center; min-height: 56px; font-size: 16px; border-radius: 14px; }
   .switch { display: flex; gap: 4px; margin-top: 12px; padding: 4px; border-radius: 14px; background: color-mix(in srgb, var(--hp-text) 7%, var(--hp-surface)); overflow-x: auto; scrollbar-width: none; }
   .switch .sw { flex: 1 0 auto; border: 0; background: none; border-radius: 10px; min-height: 44px; padding: 0 14px; font-size: 15px; color: var(--hp-muted); }
-  .switch .sw[aria-checked="true"] { background: var(--hp-text); color: var(--hp-surface); font-weight: 500; }
+  .switch .sw[aria-checked="true"] { color: var(--hp-surface); font-weight: 500; }
   .room.home { padding: 18px 0 16px; }
   .home-grid { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
   .home-left .room-name { margin-bottom: 2px; }
@@ -200,7 +317,7 @@
   .lv-tab { border: 0; padding: 12px 12px 10px; text-align: left; display: flex; flex-direction: column; gap: 2px; min-height: 60px; background: var(--hp-surface); opacity: .72; border-bottom: 1px solid var(--hp-line); }
   .lv-tab .nm { font-size: 14px; font-weight: 500; }
   .lv-tab .rg { font-size: 18px; font-weight: 300; font-variant-numeric: tabular-nums; }
-  .lv-tab[aria-selected="true"] { opacity: 1; box-shadow: inset 0 -3px 0 var(--hp-text); }
+  .lv-tab[aria-selected="true"] { opacity: 1; }
   .lv-rows { padding: 0 14px; }
   .lv-rows .stepper:last-child { border-bottom: 0; }
   .stack { grid-column: 1; list-style: none; margin: 0; padding: 0; font-size: 14px; line-height: 1.4; }
@@ -290,7 +407,7 @@
   .blk[aria-pressed="true"] { box-shadow: inset 0 0 0 3px var(--hp-text); z-index: 1; }
   .handle { position: absolute; top: -10px; bottom: -10px; width: 36px; margin-left: -18px; z-index: 3; display: flex; justify-content: center; cursor: ew-resize; touch-action: none; }
   .handle::before { content: ""; width: 4px; border-radius: 2px; background: var(--hp-text); box-shadow: 0 0 0 2px var(--hp-surface); }
-  .handle .tip { position: absolute; top: -26px; font-size: 12px; background: var(--hp-text); color: var(--hp-surface); padding: 2px 6px; border-radius: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: 0; transition: opacity .12s; pointer-events: none; }
+  .handle .tip { position: absolute; top: -26px; transform-origin: 50% 100%; font-size: 12px; background: var(--hp-text); color: var(--hp-surface); padding: 2px 6px; border-radius: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: 0; transition: opacity .12s; pointer-events: none; }
   .handle.drag .tip, .handle:focus-visible .tip { opacity: 1; }
   .editor-ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--hp-muted); margin-top: 8px; font-variant-numeric: tabular-nums; }
   .detail { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--hp-line); }
@@ -328,7 +445,7 @@
   .al-kind .check input { margin-top: 2px; flex: none; }
   .al-kind .check span b { display: block; font-weight: 500; }
   .al-kind .check span small { display: block; color: var(--hp-muted); font-size: 13px; line-height: 1.4; margin-top: 2px; }
-  .al-kind .stepper { border-bottom: 0; min-height: 44px; padding-left: 32px; }
+  .al-kind .stepper { border-bottom: 0; min-height: 44px; padding-left: 58px; }
   .al-kind .stepper .name { font-size: 14px; color: var(--hp-muted); }
   .al-kind.off .stepper { display: none; }
   .notify-row { display: flex; gap: 8px; }
@@ -337,8 +454,46 @@
   .warn-note { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--error-color, #c62828); }
   .confirm { max-width: 420px; border-radius: 16px; margin: 16px; }
   .confirm .sheet-body p { margin: 4px 0 0; line-height: 1.5; }
-  .toast { position: fixed; left: 50%; bottom: calc(20px + var(--hp-safe-bottom)); transform: translateX(-50%); z-index: 20; background: var(--hp-text); color: var(--hp-surface);
-    padding: 12px 16px; border-radius: 12px; font-size: 14px; max-width: calc(100% - 32px); box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+  .toasts { position: fixed; left: 50%; bottom: calc(20px + var(--hp-safe-bottom)); translate: -50% 0; z-index: 20; display: grid; width: max-content; max-width: calc(100% - 32px); pointer-events: none; }
+  .toasts.over-sheet { bottom: calc(84px + var(--hp-safe-bottom)); }
+  .toast { grid-area: 1 / 1; align-self: end; display: flex; align-items: center; gap: 10px; background: var(--hp-text); color: var(--hp-surface);
+    padding: 12px 16px; border-radius: 12px; font-size: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.25); overflow: hidden;
+    transform-origin: 50% 100%; transition: transform .28s cubic-bezier(.22, 1, .36, 1), opacity .2s ease-out; }
+  .toast.off { opacity: 0; transform: translateY(20px); }
+  .toast > * { transition: opacity .15s; }
+  .toast.behind > * { opacity: 0; }
+  .toast svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .toast svg path { stroke-dasharray: 1; animation: draw .32s ease-out both; }
+  .toast svg path + path { animation: draw .2s .22s ease-out both; }
+  @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .roll { display: inline-flex; overflow: clip; height: 1.2em; line-height: 1.2; margin-block: -.1em; vertical-align: baseline; white-space: pre; }
+  .roll > span { display: block; }
+  .roll > span > span { display: block; height: 1.2em; }
+
+  input.schalter { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 46px; height: 28px; margin: 0; border: 0; border-radius: 14px; cursor: pointer;
+    background: color-mix(in srgb, var(--hp-text) 28%, var(--hp-surface)); transition: background-color .2s ease-out; }
+  .check input.schalter { width: 46px; height: 28px; }
+  input.schalter::before { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 11px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+  input.schalter:checked { background: var(--hp-accent); }
+  input.schalter:checked::before { left: 21px; }
+  input.schalter:active::before { width: 27px; }
+  input.schalter:checked:active::before { left: 16px; }
+  @media (forced-colors: active) { input.schalter { border: 1px solid ButtonText; } input.schalter::before { background: ButtonText; } }
+
+  .btn.hold { position: relative; overflow: hidden; isolation: isolate; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; font-weight: 500;
+    color: var(--hp-text); border-color: transparent; background: color-mix(in srgb, var(--error-color, #c62828) 12%, var(--hp-surface)); }
+  .btn.hold::before { content: ""; position: absolute; inset: 0; z-index: -1; transform: scaleX(var(--stand, 0)); transform-origin: 0 50%; background: color-mix(in srgb, var(--error-color, #c62828) 55%, var(--hp-surface)); }
+
+  .sk { animation: appear .2s .15s ease-out both; }
+  .sk i { display: block; border-radius: 8px; background: linear-gradient(100deg, transparent 35%, color-mix(in srgb, var(--hp-surface) 65%, transparent) 50%, transparent 65%) 100% 0 / 300% 100%
+    color-mix(in srgb, var(--hp-text) 10%, var(--hp-surface)); animation: shimmer 1.4s linear infinite; }
+  .sk-room { padding: 18px 0 16px; border-bottom: 1px solid var(--hp-line); }
+  .sk-room div { display: flex; justify-content: space-between; align-items: flex-end; }
+  @keyframes shimmer { to { background-position: 0 0; } }
+  @keyframes appear { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .sk, .sk i, .toast svg path, .toast svg path + path { animation: none; } .toast { transition: none; } }
   `;
 
   // ------------------------------------------------------------ Komponente
@@ -449,13 +604,33 @@
       this._renderToolbar();
       this._main = h("main");
       root.append(toolbar, this._main);
-      this._main.append(h("p", { class: "mode-note", text: "Lade Heizplan …" }));
+      this._skelett();
       this._unsub = this._hass.connection.subscribeMessage((msg) => this._onData(msg), { type: "heizplan/subscribe" });
       this._unsub.catch((err) => {
         this._main.replaceChildren(h("div", { class: "empty" },
           h("h2", { text: "Heizplan antwortet nicht" }),
           h("p", { text: `Die Erweiterung ist nicht geladen (${err && err.message ? err.message : err}). Einstellungen → Geräte & Dienste → Heizplan prüfen und Home Assistant neu starten.` })));
       });
+    }
+
+    // Lade-Gerüst in der Form der Startseite; ist es lange genug zu sehen, wischt der Inhalt darüber
+    _skelett() {
+      const bar = (w, ht, m = 0) => h("i", { style: `width:${w};height:${ht}px;margin-top:${m}px` });
+      this._skSeit = performance.now();
+      this._main.append(h("div", { class: "sk" }, h("span", { class: "sr", text: "Lade Heizplan …" }), bar("100%", 56),
+        [0, 1, 2].map(() => h("div", { class: "sk-room" }, h("div", {}, h("span", {}, bar("96px", 18), bar("110px", 40, 8)), bar("164px", 48)), bar("62%", 14, 14), bar("100%", 10, 14)))));
+    }
+    _uebergabe() {
+      const sk = this._main.querySelector(".sk");
+      if (!sk || ruhig() || performance.now() - this._skSeit < 350) return () => {};
+      return () => {
+        const mask = { maskImage: "linear-gradient(90deg, #000 45%, transparent 55%)", maskSize: "230% 100%", maskRepeat: "no-repeat" };
+        for (const k of this._main.children) {
+          Object.assign(k.style, mask);
+          const an = k.animate([{ maskPosition: "100% 0" }, { maskPosition: "0% 0" }], { duration: 560, easing: "cubic-bezier(.4, 0, .2, 1)" });
+          an.onfinish = an.oncancel = () => { for (const n in mask) k.style[n] = ""; };
+        }
+      };
     }
 
     _renderToolbar() {
@@ -501,11 +676,17 @@
       this._shared = null;
       this._problemKey = null;
       const main = this._main;
+      const wipe = this._uebergabe();
       main.replaceChildren();
       if (this._view === "setup") this._buildSetup(main);
       else this._buildHome(main);
       main.append(h("footer", { text: `Heizplan ${d.version}` }));
+      for (const [sel, on, key] of [[".switch", '[aria-checked="true"]', "home"], [".plans", '[aria-selected="true"]', "plans"], [".lv-tabs", '[aria-selected="true"]', "levels"]]) {
+        const bar = main.querySelector(sel);
+        if (bar) markieren(bar, bar.querySelector(on), key, key === "levels" ? "line" : "");
+      }
       this._updateStatus();
+      wipe();
     }
 
     // ---- Startseite (Alltag)
@@ -540,7 +721,8 @@
 
     _buildHomeRoom(room) {
       const els = { home: true };
-      els.now = h("div", { class: "temp-now" });
+      els.nowNum = h("span");
+      els.now = h("div", { class: "temp-now" }, els.nowNum, h("small", { text: "°" }));
       els.state = h("ul", { class: "stack", "aria-label": "Was gerade gilt" });
       els.val = h("span", { class: "set-val" });
       els.minus = h("button", { class: "round big", "aria-label": `${room.name} kühler`, onclick: () => this._nudge(room, -1) }, svgIcon(ICON.minus));
@@ -571,7 +753,7 @@
       const step = (climate && climate.attributes.target_temp_step) || 0.5;
       const base = els.pending !== undefined ? els.pending : (st.desired !== undefined ? st.desired : 18);
       els.pending = Math.min(30, Math.max(5, Math.round((base + dir * step) / step) * step));
-      els.val.textContent = `${fmtTemp(els.pending)}°`;
+      rollen(els.val, `${fmtTemp(els.pending)}°`);
       clearTimeout(els.timer);
       els.timer = setTimeout(async () => {
         const temp = els.pending;
@@ -596,6 +778,7 @@
     _openDur(room, open) {
       const els = this._roomEls.get(room.id);
       if (!els) return;
+      const war = els.durOpen;
       els.durOpen = open === undefined ? !els.durOpen : open;
       els.dur.hidden = !els.durOpen;
       if (!els.durOpen) return;
@@ -631,6 +814,7 @@
           h("button", { class: "icon-btn small", "aria-label": "Schließen", onclick: () => this._openDur(room, false) }, svgIcon(ICON.close))),
         h("div", { class: "choices" }, chips),
         h("div", { class: "dur-time" }, timeIn, timeGo));
+      if (!war) aufgehen(els.dur, open ? els.val : els.extra.querySelector(".dur-btn"));
     }
 
     // ---- Einrichten
@@ -657,6 +841,7 @@
         return h("button", { class: "lv-tab", style: this._lvStyle(l), role: "tab", "aria-selected": String(l === this._levelTab), onclick: () => {
           this._levelTab = l;
           tabs.forEach((t, i) => t.setAttribute("aria-selected", String(ids[i] === l)));
+          markieren(tabs[0].parentNode, tabs[ids.indexOf(l)], "levels", "line");
           fill();
         } }, h("span", { class: "nm", text: this._lvName(l) }), h("span", { class: "rg", text: range }));
       });
@@ -757,9 +942,10 @@
         const st = d.status[room.id] || {};
         const climate = this._hass.states[room.climate];
         const current = climate ? climate.attributes.current_temperature : st.current;
-        if (current === null || current === undefined) els.now.replaceChildren(document.createTextNode("–"));
-        else els.now.replaceChildren(document.createTextNode(fmtTemp(current)), h("small", { text: "°" }));
-        if (els.pending === undefined) els.val.textContent = st.desired === undefined ? "–" : `${fmtTemp(st.desired)}°`;
+        const known = current !== null && current !== undefined;
+        rollen(els.nowNum, known ? fmtTemp(current) : "–");
+        els.now.lastChild.hidden = !known;
+        if (els.pending === undefined) rollen(els.val, st.desired === undefined ? "–" : `${fmtTemp(st.desired)}°`);
         const locked = !st.available || ["window", "away"].includes(st.kind);
         els.minus.disabled = locked; els.plus.disabled = locked;
         els.state.replaceChildren(...this._stackItems(st));
@@ -841,13 +1027,48 @@
       }
     }
 
-    _toast(text) {
-      if (this._toastEl) this._toastEl.remove();
-      this._toastEl = h("div", { class: "toast", role: "status", text });
-      if (this._sheet) this._toastEl.style.bottom = "calc(84px + var(--hp-safe-bottom))";
-      this.shadowRoot.append(this._toastEl);
-      const el = this._toastEl;
-      setTimeout(() => el.remove(), 3500);
+    // Meldungen stapeln sich, die neueste liegt vorn. ok: gezeichneter Haken
+    _toast(text, ok = false) {
+      const list = this._toastList = this._toastList || [];
+      if (!this._toastBox) this._toastBox = h("div", { class: "toasts", role: "status", "aria-live": "polite" });
+      if (!this._toastBox.isConnected) this.shadowRoot.append(this._toastBox);
+      this._toastBox.classList.toggle("over-sheet", !!this._sheet);
+      const el = h("div", { class: "toast off" }, ok ? this._haken() : null, h("span", { text }));
+      this._toastBox.append(el);
+      el.getBoundingClientRect();
+      el.classList.remove("off");
+      list.unshift(el);
+      while (list.length > 3) this._toastOff(list[list.length - 1]);
+      this._toastOrder();
+      setTimeout(() => this._toastOff(el), 3500);
+    }
+    _haken() {
+      const svg = svgIcon("M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20");
+      const tick = svg.firstChild.cloneNode();
+      tick.setAttribute("d", "m7.5 12.5 3 3 6-6.5");
+      svg.append(tick);
+      for (const p of svg.children) p.setAttribute("pathLength", "1");
+      return svg;
+    }
+    _toastOrder() {
+      const list = this._toastList || [];
+      list.forEach((el) => { el.style.height = ""; });
+      const front = list[0] && list[0].offsetHeight;
+      list.forEach((el, i) => {
+        el.classList.toggle("behind", i > 0);
+        el.style.zIndex = String(9 - i);
+        el.style.height = i ? `${front}px` : "";
+        el.style.transform = i ? `translateY(${-i * 8}px) scale(${1 - i * 0.05})` : "";
+      });
+    }
+    _toastOff(el) {
+      const i = (this._toastList || []).indexOf(el);
+      if (i < 0) return;
+      this._toastList.splice(i, 1);
+      el.style.transform = "";
+      el.classList.add("off");
+      setTimeout(() => el.remove(), 220);
+      this._toastOrder();
     }
 
     async _resume(room, btn) {
@@ -858,7 +1079,7 @@
     _openSheet({ title, body, foot, guard, cls }) {
       this._closeSheet(true);
       this._sheetKind = null;
-      if (this._toastEl) { this._toastEl.remove(); this._toastEl = null; }
+      for (const t of [...(this._toastList || [])]) this._toastOff(t);
       const close = async () => {
         if (guard && guard()) {
           const ok = await this._confirm("Änderungen verwerfen?", "Du hast etwas geändert, das noch nicht gespeichert ist.", "Verwerfen");
@@ -889,19 +1110,21 @@
       if (this._keyHandler) { window.removeEventListener("keydown", this._keyHandler); this._keyHandler = null; }
     }
 
-    _confirm(title, text, okLabel = "OK", danger = false) {
+    // hold: der rote Knopf muss gehalten werden (Löschen ganzer Pläne und Räume)
+    _confirm(title, text, okLabel = "OK", hold = false) {
       return new Promise((resolve) => {
+        const ok = hold ? h("button", { class: "btn hold" }, okLabel) : h("button", { class: "btn primary", onclick: () => done(true) }, okLabel);
+        if (hold) halten(ok, () => done(true));
         const done = (v) => { scrim.remove(); resolve(v); };
         const sheet = h("div", { class: "sheet confirm", role: "alertdialog", "aria-modal": "true", "aria-label": title },
           h("div", { class: "sheet-head" }, h("h2", { text: title })),
           h("div", { class: "sheet-body" }, h("p", { text })),
           h("div", { class: "sheet-foot" },
-            h("button", { class: "btn", onclick: () => done(false) }, "Abbrechen"),
-            h("button", { class: `btn primary ${danger ? "danger" : ""}`, onclick: () => done(true) }, okLabel)));
+            h("button", { class: "btn", onclick: () => done(false) }, "Abbrechen"), ok));
         const scrim = h("div", { class: "scrim", style: "align-items:center;z-index:15" }, sheet);
         scrim.addEventListener("click", (e) => { if (e.target === scrim) done(false); });
         this.shadowRoot.append(scrim);
-        sheet.querySelector(".btn.primary").focus();
+        (hold ? sheet.querySelector(".btn") : ok).focus();
       });
     }
 
@@ -909,7 +1132,7 @@
       let v = value;
       const fmt = format || ((x) => `${fmtTemp(x)} ${unit}`);
       const val = h("span", { class: "val", text: fmt(v) });
-      const set = (nv) => { v = Math.min(max, Math.max(min, Math.round(nv / step) * step)); val.textContent = fmt(v); onChange(v); };
+      const set = (nv) => { v = Math.min(max, Math.max(min, Math.round(nv / step) * step)); rollen(val, fmt(v)); onChange(v); };
       return h("div", { class: "stepper" },
         h("span", { class: "name" }, swatch ? h("span", { class: `swatch ${swatch}` }) : null, label),
         h("span", { class: "ctrl" },
@@ -1023,7 +1246,7 @@
         const plan = await this._call({ type: "heizplan/plan/create", name, copy_from: from.id }, e.currentTarget);
         this._closeSheet();
         this._viewPlan = plan.id; this._roomsKey = ""; this._onData(this._data);
-        this._toast(`„${name}“ angelegt. Er ist noch nicht aktiv.`);
+        this._toast(`„${name}“ angelegt. Er ist noch nicht aktiv.`, true);
       } }, "Plan anlegen");
       this._openSheet({
         title: "Neuer Plan",
@@ -1044,7 +1267,7 @@
         this._closeSheet();
       } }, "Speichern");
       const del = h("button", { class: "btn danger", style: "margin-top:24px", disabled: isActive || this._data.plans.length < 2, onclick: async () => {
-        const ok = await this._confirm(`„${plan.name}“ löschen?`, "Die Wochenpläne aller Räume in diesem Plan werden gelöscht.", "Löschen", true);
+        const ok = await this._confirm(`„${plan.name}“ löschen?`, "Die Wochenpläne aller Räume in diesem Plan werden gelöscht.", "Zum Löschen halten", true);
         if (!ok) return;
         await this._call({ type: "heizplan/plan/delete", plan_id: plan.id });
         this._closeSheet();
@@ -1108,7 +1331,7 @@
         }
         await this._call({ type: "heizplan/levels/save", levels: alive.map((r) => ({ id: r.id, name: r.name.trim(), color: r.color })), replace }, e.currentTarget);
         this._closeSheet();
-        this._toast("Stufen gespeichert");
+        this._toast("Stufen gespeichert", true);
       } }, "Speichern");
       this._openSheet({
         title: "Stufen bearbeiten",
@@ -1175,7 +1398,7 @@
           ? h("option", { value: s.notify_service, selected: true }, `${s.notify_service} (nicht gefunden)`) : null);
       const testBtn = h("button", { class: "btn", disabled: !s.notify_service, onclick: async (e) => {
         await this._call({ type: "heizplan/alerts/test", service: s.notify_service }, e.currentTarget);
-        this._toast("Testnachricht gesendet");
+        this._toast("Testnachricht gesendet", true);
       } }, "Test senden");
       sel.addEventListener("change", () => { s.notify_service = sel.value; testBtn.disabled = !sel.value; });
       const kinds = [
@@ -1187,7 +1410,7 @@
         ["error", "Heizplan hat ein Problem", "Ein Thermostat fehlt in Home Assistant oder die Steuerung hat einen Fehler.", null],
       ];
       const rows = kinds.map(([kind, title, desc, ...steps]) => {
-        const box = h("input", { type: "checkbox", checked: !s.alerts_off.includes(kind) });
+        const box = schalter(!s.alerts_off.includes(kind));
         const wrap = h("div", { class: `al-kind ${s.alerts_off.includes(kind) ? "off" : ""}` },
           h("label", { class: "check" }, box, h("span", {}, h("b", { text: title }), h("small", { text: desc }))),
           steps.filter(Boolean).map(([key, label, step, min, max, format]) => this._stepper(label, s[key], { step, min, max, format }, (v) => { s[key] = v; })));
@@ -1206,7 +1429,7 @@
         const keys = ["notify_service", "alerts_off", "alert_battery", "alert_offline_min", "alert_window_min", "alert_cold_delta", "alert_cold_min", "alert_target_min", "quiet_start", "quiet_end"];
         await this._call({ type: "heizplan/settings", settings: Object.fromEntries(keys.map((k) => [k, s[k]])) }, e.currentTarget);
         this._closeSheet();
-        this._toast("Warnungen gespeichert");
+        this._toast("Warnungen gespeichert", true);
       } }, "Speichern");
       const err = this._data.notify_error;
       this._openSheet({
@@ -1236,7 +1459,7 @@
       const save = h("button", { class: "btn primary", onclick: async (e) => {
         await this._call({ type: "heizplan/settings", settings: { manual_hours: s.manual_hours, window_delay: s.window_delay, window_after_min: s.window_after_min ?? 5 } }, e.currentTarget);
         this._closeSheet();
-        this._toast("Einstellungen gespeichert");
+        this._toast("Einstellungen gespeichert", true);
       } }, "Speichern");
       this._openSheet({
         title: "Einstellungen",
@@ -1300,11 +1523,11 @@
         if (!payload.id) delete payload.id;
         await this._call({ type: "heizplan/room/save", room: payload }, e.currentTarget);
         this._closeSheet();
-        this._toast(isNew ? `${payload.name} angelegt` : "Gespeichert");
+        this._toast(isNew ? `${payload.name} angelegt` : "Gespeichert", true);
       } }, isNew ? "Raum anlegen" : "Speichern");
 
       const remove = !isNew ? h("button", { class: "btn danger", style: "margin-top:24px", onclick: async () => {
-        const ok = await this._confirm(`${room.name} entfernen?`, "Der Wochenplan dieses Raums wird gelöscht. Das Thermostat bleibt auf der zuletzt gesetzten Temperatur.", "Entfernen", true);
+        const ok = await this._confirm(`${room.name} entfernen?`, "Der Wochenplan dieses Raums wird gelöscht. Das Thermostat bleibt auf der zuletzt gesetzten Temperatur.", "Zum Entfernen halten", true);
         if (!ok) return;
         await this._call({ type: "heizplan/room/delete", room_id: room.id });
         this._closeSheet();
@@ -1318,7 +1541,7 @@
           h("label", { class: "field" }, h("span", { class: "lbl", text: "Thermostat" }), sel),
           h("div", { class: "field" }, h("span", { class: "lbl", text: "Fenster in diesem Raum" }), winList),
           (() => {
-            const cb = h("input", { type: "checkbox", checked: !!r.own_week });
+            const cb = schalter(!!r.own_week);
             cb.addEventListener("change", () => { r.own_week = cb.checked; });
             return h("div", { class: "field" }, h("span", { class: "lbl", text: "Zeiten" }),
               h("label", { class: "check" }, cb, "Eigene Zeiten für diesen Raum"),
@@ -1394,7 +1617,8 @@
           el.setPointerCapture(e.pointerId);
           el.classList.add("drag");
           const rect = bar.getBoundingClientRect();
-          const onMove = (ev) => move(((ev.clientX - rect.left) / rect.width) * 1440);
+          const tilt = neigen(tip);
+          const onMove = (ev) => { move(((ev.clientX - rect.left) / rect.width) * 1440); tilt(ev.clientX); };
           const onUp = () => {
             el.classList.remove("drag");
             el.removeEventListener("pointermove", onMove);
@@ -1481,7 +1705,7 @@
         for (const dd of copyTo) week[dd] = clone(merged);
         await this._call({ type: "heizplan/week/save", plan_id: plan.id, room_id: room ? room.id : null, week }, e.currentTarget);
         this._closeSheet();
-        this._toast(copyTo.size ? `Gespeichert, auch für ${[...copyTo].map((x) => DAY_SHORT[x]).join(", ")}` : "Gespeichert");
+        this._toast(copyTo.size ? `Gespeichert, auch für ${[...copyTo].map((x) => DAY_SHORT[x]).join(", ")}` : "Gespeichert", true);
       } }, "Speichern");
 
       render();
