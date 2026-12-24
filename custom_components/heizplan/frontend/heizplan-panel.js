@@ -1400,7 +1400,7 @@
         await this._call({ type: "heizplan/alerts/test", service: s.notify_service }, e.currentTarget);
         this._toast("Testnachricht gesendet", true);
       } }, "Test senden");
-      sel.addEventListener("change", () => { s.notify_service = sel.value; testBtn.disabled = !sel.value; });
+      sel.addEventListener("change", () => { s.notify_service = sel.value; testBtn.disabled = !sel.value; hintNote(); });
       const kinds = [
         ["target", "Thermostat übernimmt nicht", "Das Thermostat steht nach dem Senden weiter auf einer anderen Temperatur.", ["alert_target_min", "Melden nach", 5, 5, 120, (x) => fmtMinutes(x)]],
         ["cold", "Raum wird nicht warm", "Der Raum bleibt deutlich unter dem Ziel, obwohl geheizt werden soll.", ["alert_cold_min", "Melden nach", 30, 30, 480, (x) => fmtMinutes(x)], ["alert_cold_delta", "Ab so viel unter dem Ziel", 0.5, 0.5, 6, (x) => `${fmtTemp(x)} °C`]],
@@ -1420,13 +1420,29 @@
         });
         return wrap;
       });
+      // Länger weg: Frage aufs Handy, ob Abwesend starten soll
+      const hintBox = schalter(s.away_hint);
+      const hintWarn = h("p", { class: "warn-note" });
+      const located = Object.values(this._hass.states).some((x) => x.entity_id.startsWith("person.") && (x.attributes.device_trackers || []).length);
+      const hintNote = () => {
+        hintWarn.textContent = !s.notify_service ? "Dafür oben ein Handy auswählen."
+          : !located ? "In Home Assistant ist noch keiner Person ein Handy zugeordnet (Einstellungen, Personen)." : "";
+        hintWarn.hidden = !s.away_hint || !hintWarn.textContent;
+      };
+      const hintRow = h("div", { class: `al-kind ${s.away_hint ? "" : "off"}` },
+        h("label", { class: "check" }, hintBox, h("span", {}, h("b", { text: "Fragen, ob Abwesend starten soll" }),
+          h("small", { text: "Kommt einmal aufs Handy, wenn so lange niemand zu Hause ist. Du startest Abwesend direkt aus der Nachricht." }))),
+        this._stepper("Fragen nach", s.away_hint_hours, { step: 1, min: 2, max: 72, format: (x) => `${x} Std.` }, (v) => { s.away_hint_hours = v; }),
+        hintWarn);
+      hintBox.addEventListener("change", () => { s.away_hint = hintBox.checked; hintRow.classList.toggle("off", !s.away_hint); hintNote(); });
+      hintNote();
       const qStart = h("input", { type: "time", value: s.quiet_start, "aria-label": "Nachtruhe ab", autocomplete: "off", "data-lpignore": "true" });
       const qEnd = h("input", { type: "time", value: s.quiet_end, "aria-label": "Nachtruhe bis", autocomplete: "off", "data-lpignore": "true" });
       qStart.addEventListener("input", () => { s.quiet_start = qStart.value; });
       qEnd.addEventListener("input", () => { s.quiet_end = qEnd.value; });
       const save = h("button", { class: "btn primary", onclick: async (e) => {
         if (!/^\d\d:\d\d$/.test(s.quiet_start) || !/^\d\d:\d\d$/.test(s.quiet_end)) { this._toast("Bitte beide Uhrzeiten der Nachtruhe angeben."); return; }
-        const keys = ["notify_service", "alerts_off", "alert_battery", "alert_offline_min", "alert_window_min", "alert_cold_delta", "alert_cold_min", "alert_target_min", "quiet_start", "quiet_end"];
+        const keys = ["notify_service", "alerts_off", "alert_battery", "alert_offline_min", "alert_window_min", "alert_cold_delta", "alert_cold_min", "alert_target_min", "quiet_start", "quiet_end", "away_hint", "away_hint_hours"];
         await this._call({ type: "heizplan/settings", settings: Object.fromEntries(keys.map((k) => [k, s[k]])) }, e.currentTarget);
         this._closeSheet();
         this._toast("Warnungen gespeichert", true);
@@ -1441,6 +1457,7 @@
             err ? h("p", { class: "warn-note", text: `Letzte Nachricht kam nicht an: ${err}` }) : null,
             h("p", { class: "hint", text: "Probleme stehen immer auch in der Glocke von Home Assistant und oben auf der Seite Heizung." })),
           h("div", { class: "field" }, h("span", { class: "lbl", text: "Was gemeldet wird" }), rows),
+          h("div", { class: "field" }, h("span", { class: "lbl", text: "Wenn du länger weg bist" }), hintRow),
           h("div", { class: "field" }, h("span", { class: "lbl", text: "Nachtruhe" }),
             h("div", { class: "row2" },
               h("label", { class: "q-lbl" }, h("span", { text: "von" }), qStart),

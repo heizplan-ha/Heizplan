@@ -312,15 +312,29 @@ class AlertWatcher:
         self._save()
         self.hass.async_create_task(self._send(svc, {"title": title, "message": text, "data": self._phone_data()}))
 
-    def _phone_data(self) -> dict[str, Any]:
-        return {"tag": PHONE_TAG, "group": "heizplan", "channel": "Heizung", "clickAction": "/heizung", "url": "/heizung"}
+    def phone_ready(self) -> bool:
+        """Handy gewählt und der Dienst geladen (beim Start kommt er teils später)."""
+        svc = self._service()
+        return bool(svc) and self.hass.services.has_service("notify", svc)
+
+    def send_phone(self, title: str, text: str, tag: str, **data: Any) -> None:
+        """Einzelne Nachricht außerhalb der Warnungen."""
+        svc = self._service()
+        if svc:
+            self.hass.async_create_task(self._send(svc, {"title": title, "message": text, "data": {**self._phone_data(tag), **data}}))
+
+    def _phone_data(self, tag: str = PHONE_TAG) -> dict[str, Any]:
+        return {"tag": tag, "group": "heizplan", "channel": "Heizung", "clickAction": "/heizung", "url": "/heizung"}
 
     def _clear_phone(self) -> None:
         self._phone_dirty = False
         self._save()
+        self.clear_phone(PHONE_TAG)
+
+    def clear_phone(self, tag: str) -> None:
         svc = self._service()
         if svc.startswith("mobile_app_"):
-            self.hass.async_create_task(self._send(svc, {"message": "clear_notification", "data": {"tag": PHONE_TAG}}))
+            self.hass.async_create_task(self._send(svc, {"message": "clear_notification", "data": {"tag": tag}}))
 
     async def _send(self, service: str, data: dict[str, Any]) -> None:
         try:

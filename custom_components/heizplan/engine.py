@@ -21,6 +21,7 @@ from homeassistant.util import dt as dt_util
 
 from . import logic
 from .const import SIGNAL_UPDATE, STORAGE_KEY, STORAGE_VERSION, TICK_SECONDS
+from .presence import PresenceWatcher
 from .watch import AlertWatcher
 
 _LOGGER = logging.getLogger(__name__)
@@ -55,6 +56,7 @@ class HeizplanEngine:
         # Fenster, die nach dem Schließen noch nachlaufen: Entität -> Zeitpunkt des Schließens
         self._closed_at: dict[str, datetime] = {}
         self.watcher = AlertWatcher(hass, self)
+        self.presence = PresenceWatcher(hass, self)
 
     # ------------------------------------------------------------------ Laden
     async def async_load(self) -> None:
@@ -72,12 +74,14 @@ class HeizplanEngine:
             "overrides": stored.get("overrides", {}),
         }
         await self.watcher.async_load()
+        await self.presence.async_load()
 
     def _save(self) -> None:
         self.store.async_delay_save(lambda: self.data, 1)
 
     async def async_start(self) -> None:
         self._resubscribe()
+        self.presence.start()
         self._unsub_tick = async_track_time_interval(
             self.hass, self._tick, timedelta(seconds=TICK_SECONDS)
         )
@@ -93,6 +97,7 @@ class HeizplanEngine:
         for cancel in self._pending_calls:
             cancel()
         self._pending_calls.clear()
+        await self.presence.async_stop()
         await self.store.async_save(self.data)
 
     # ---------------------------------------------------------- Abonnements
@@ -238,6 +243,10 @@ class HeizplanEngine:
             notify = self.watcher.update(now) or notify
         except Exception:  # noqa: BLE001 – Warnungen dürfen die Steuerung nie stören
             _LOGGER.exception("Fehler bei den Heizplan-Warnungen")
+        try:
+            self.presence.update(now)
+        except Exception:  # noqa: BLE001 – die Frage nach „Abwesend“ darf die Steuerung nie stören
+            _LOGGER.exception("Fehler bei der Erkennung längerer Abwesenheit")
         if notify:
             async_dispatcher_send(self.hass, SIGNAL_UPDATE)
 

@@ -43,6 +43,9 @@ DEFAULT_SETTINGS = {
     "alert_target_min": 15,
     "quiet_start": "22:00",
     "quiet_end": "07:00",
+    # Länger weg: nach so vielen Stunden fragen, ob „Abwesend“ starten soll (siehe presence.py)
+    "away_hint": True,
+    "away_hint_hours": 12,
 }
 
 MODES = ["plan", "away"]
@@ -232,6 +235,48 @@ def desired_state(
     active["plan"] = stack[-1]
     active["below"] = stack[1:]
     return active
+
+
+def away_hint_step(
+    memory: dict[str, Any],
+    home: bool | None,
+    left_at: datetime | None,
+    mode_away: bool,
+    settings: dict[str, Any],
+    may_send: bool,
+    now: datetime,
+) -> tuple[dict[str, Any], str | None]:
+    """Länger weg: entscheidet, ob jetzt nach „Abwesend“ gefragt wird.
+
+    ``home``: jemand da / alle weg / None = unbekannt (dann nichts senden, aber weiterzählen).
+    ``memory``: since = seit wann alle weg sind, count = Neubeginn der Zählung nach einem
+    beendeten „Abwesend“, asked = schon gefragt, shown = Nachricht auf dem Handy
+    ("ask" oder "started"), mode_away = beim letzten Mal lief „Abwesend“.
+    Rückgabe: (neues Gedächtnis, None | "ask" | "clear")
+    """
+    shown = memory.get("shown")
+    if home:
+        return {}, "clear" if shown else None
+    new = dict(memory)
+    if home is False:
+        new.setdefault("since", (left_at or now).isoformat())
+    if mode_away:
+        new["mode_away"] = True
+    elif new.pop("mode_away", False):
+        # Während der Abwesenheit beendet: erst nach der vollen Zeit wieder fragen
+        new["count"] = now.isoformat()
+        new.pop("asked", None)
+    enabled = settings.get("away_hint", True)
+    if (shown == "ask" and (mode_away or not enabled)) or (shown == "started" and not mode_away):
+        new["shown"] = None
+        return new, "clear"
+    if home is None or mode_away or not enabled or not may_send or new.get("asked"):
+        return new, None
+    start = max(parse_dt(new[key]) for key in ("since", "count") if new.get(key))
+    if now - start < timedelta(hours=float(settings.get("away_hint_hours", 12))):
+        return new, None
+    new.update(asked=True, shown="ask")
+    return new, "ask"
 
 
 def mode_expired(mode: dict[str, Any], now: datetime) -> bool:

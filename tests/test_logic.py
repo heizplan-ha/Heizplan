@@ -220,3 +220,65 @@ def test_after_close_until():
     assert logic.after_close_until([_t(10), _t(13)], after, _t(14)) == _t(18)
     assert logic.after_close_until([_t(10)], timedelta(0), _t(11)) is None
     assert logic.after_close_until([], after, _t(11)) is None
+
+
+# ---- Länger weg: Frage nach „Abwesend“
+def _hint(memory, home, now, mode_away=False, may_send=True, left=None, **settings):
+    return logic.away_hint_step(memory, home, left, mode_away, {"away_hint": True, "away_hint_hours": 12, **settings}, may_send, now)
+
+
+T0 = datetime(2026, 12, 10, 18, 0)
+
+
+def test_away_hint_asks_once_after_threshold():
+    m, a = _hint({}, False, T0 + timedelta(minutes=1), left=T0)
+    assert a is None and m["since"] == T0.isoformat()
+    # Zonenwechsel oder Neustart (späteres left) setzt die Zählung nicht zurück
+    m, a = _hint(m, False, T0 + timedelta(hours=11, minutes=59), left=T0 + timedelta(hours=5))
+    assert a is None
+    m, a = _hint(m, False, T0 + timedelta(hours=12))
+    assert a == "ask"
+    m, a = _hint(m, False, T0 + timedelta(hours=40))
+    assert a is None
+
+
+def test_away_hint_waits_for_quiet_end_and_known_presence():
+    m, _ = _hint({}, False, T0, left=T0)
+    m, a = _hint(m, False, T0 + timedelta(hours=12), may_send=False)
+    assert a is None and not m.get("asked")
+    m, a = _hint(m, None, T0 + timedelta(hours=13))
+    assert a is None
+    assert _hint(m, False, T0 + timedelta(hours=14))[1] == "ask"
+
+
+def test_away_hint_cleared_on_return():
+    m, a = _hint({"since": T0.isoformat()}, False, T0 + timedelta(hours=12))
+    assert a == "ask"
+    assert _hint(m, True, T0 + timedelta(hours=13)) == ({}, "clear")
+    assert _hint({}, True, T0) == ({}, None)
+
+
+def test_away_hint_silent_while_mode_away_and_restarts_after():
+    m, a = _hint({}, False, T0, mode_away=True, left=T0)
+    m, a = _hint(m, False, T0 + timedelta(hours=30), mode_away=True)
+    assert a is None
+    end = T0 + timedelta(hours=48)
+    m, a = _hint(m, False, end)
+    assert a is None
+    assert _hint(m, False, end + timedelta(hours=11))[1] is None
+    assert _hint(m, False, end + timedelta(hours=12))[1] == "ask"
+
+
+def test_away_hint_messages_follow_mode():
+    ask = {"since": T0.isoformat(), "asked": True, "shown": "ask"}
+    assert _hint(ask, False, T0, mode_away=True)[1] == "clear"
+    assert _hint(ask, False, T0, away_hint=False)[1] == "clear"
+    started = {**ask, "shown": "started"}
+    m, a = _hint(started, False, T0, mode_away=True)
+    assert a is None
+    assert _hint(m, False, T0)[1] == "clear"
+
+
+def test_away_hint_unknown_from_start():
+    assert _hint({}, None, T0) == ({}, None)
+    assert _hint({}, False, T0, away_hint=False, left=T0)[1] is None
