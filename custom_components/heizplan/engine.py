@@ -476,7 +476,8 @@ class HeizplanEngine:
         self.data["active_plan"] = plan_id
         self._changed()
 
-    def set_mode(self, mode_type: str, until: datetime | None, temp: float | None = None) -> None:
+    def set_mode(self, mode_type: str, until: datetime | None, temp: float | None = None, auto_end: bool = False) -> None:
+        """auto_end: „Abwesend“ endet, sobald jemand nach Hause kommt (siehe presence.py)."""
         if mode_type not in logic.MODES:
             raise ValueError(mode_type)
         if mode_type == "plan":
@@ -488,6 +489,8 @@ class HeizplanEngine:
                 temp = float(self.data["settings"]["away_temp"])
             self.data["settings"]["away_temp"] = float(temp)
             self.data["mode"] = {"type": "away", "until": _iso(until), "temp": float(temp)}
+            if auto_end:
+                self.data["mode"]["auto_end"] = True
         self._save()
         self.async_evaluate()
         async_dispatcher_send(self.hass, SIGNAL_UPDATE)

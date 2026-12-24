@@ -188,7 +188,10 @@ def normalize_mode(mode: dict[str, Any] | None, settings: dict[str, Any]) -> dic
     if mtype == "frost":
         return {"type": "away", "until": None, "temp": float(settings.get("frost_temp", 7.0))}
     if mtype == "away":
-        return {"type": "away", "until": mode.get("until"), "temp": float(mode.get("temp", settings.get("away_temp", 16.0)))}
+        result = {"type": "away", "until": mode.get("until"), "temp": float(mode.get("temp", settings.get("away_temp", 16.0)))}
+        if mode.get("auto_end"):  # endet, sobald jemand nach Hause kommt
+            result["auto_end"] = True
+        return result
     return {"type": "plan", "until": None}
 
 

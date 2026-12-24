@@ -64,6 +64,10 @@ class PresenceWatcher:
         settings = self.engine.data["settings"]
         watcher = self.engine.watcher
         home, left_at = self._presence()
+        if home and self.engine.data["mode"].get("auto_end"):
+            _LOGGER.info("Jemand ist zu Hause: Abwesend endet, es gilt wieder der Plan")
+            self.engine.set_mode("plan", None)  # wertet neu aus und ruft update() dabei erneut auf
+            return
         memory, action = logic.away_hint_step(
             self.memory,
             home,
@@ -101,10 +105,17 @@ class PresenceWatcher:
             # Vor dem Umschalten merken, sonst räumt update() die Bestätigung gleich wieder weg
             self._remember({**self.memory, "shown": "started"})
             if self.engine.data["mode"].get("type") != "away":
-                self.engine.set_mode("away", None)
+                self.engine.set_mode("away", None, auto_end=True)
                 _LOGGER.info("Abwesend über die Handy-Nachricht gestartet")
-            self.engine.watcher.send_phone(
-                "Heizung: Abwesend läuft",
-                f"Alle Räume auf {self._temp(self.engine.data['mode']['temp'])} °C, bis du es auf der Seite Heizung beendest.",
-                PHONE_TAG,
-            )
+            mode = self.engine.data["mode"]
+            if mode.get("type") != "away":
+                title = "Heizung: weiter nach Plan"
+                text = "Laut Home Assistant ist schon jemand zu Hause, deshalb startet Abwesend nicht."
+            else:
+                title = "Heizung: Abwesend läuft"
+                text = f"Alle Räume auf {self._temp(mode['temp'])} °C"
+                if mode.get("auto_end"):
+                    text += ", bis jemand nach Hause kommt. Dann gilt wieder der Plan."
+                else:
+                    text += ". Abwesend war schon gestartet."
+            self.engine.watcher.send_phone(title, text, PHONE_TAG)

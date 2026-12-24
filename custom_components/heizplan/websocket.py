@@ -110,6 +110,7 @@ def ws_delete_room(hass, connection, msg):
         vol.Required("mode"): vol.In(logic.MODES),
         vol.Optional("until"): vol.Any(None, str),
         vol.Optional("temp"): TEMP,
+        vol.Optional("auto_end", default=False): bool,
     }
 )
 @callback
@@ -122,7 +123,7 @@ def ws_set_mode(hass, connection, msg):
                 raise ValueError("Ungültiges Datum")
             if until.tzinfo is None:
                 until = until.replace(tzinfo=dt_util.get_default_time_zone())
-        _engine(hass).set_mode(msg["mode"], until, msg.get("temp"))
+        _engine(hass).set_mode(msg["mode"], until, msg.get("temp"), msg["auto_end"])
 
     _guard(connection, msg, run)
 

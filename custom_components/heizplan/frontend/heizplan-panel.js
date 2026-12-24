@@ -970,7 +970,7 @@
       const bar = this._modeBar;
       if (m.type === "away") {
         bar.className = "mode-bar away";
-        const end = m.until ? `bis ${fmtUntil(m.until)}, danach wieder nach Plan` : "bis auf Weiteres";
+        const end = m.until ? `bis ${fmtUntil(m.until)}, danach wieder nach Plan` : m.auto_end ? "bis jemand nach Hause kommt, danach wieder nach Plan" : "bis auf Weiteres";
         bar.replaceChildren(
           h("div", { class: "txt" }, h("b", { text: `Abwesend: alle Räume ${fmtTemp(m.temp)} °C` }), end),
           h("div", { class: "acts" },
@@ -986,7 +986,7 @@
       const until = l.until ? ` bis ${fmtUntil(l.until)}` : "";
       switch (l.kind) {
         case "window": return l.after ? `Fenster zu: Heizung ab ${fmtUntil(l.after)} wieder an` : "Fenster offen: Heizung aus";
-        case "away": return `Abwesend ${fmtTemp(l.temp)} °C${l.until ? until : ", bis auf Weiteres"}`;
+        case "away": return `Abwesend ${fmtTemp(l.temp)} °C${l.until ? until : this._data.mode.auto_end ? ", bis jemand nach Hause kommt" : ", bis auf Weiteres"}`;
         case "boost": return `Boost ${fmtTemp(l.temp)} °C${until}`;
         case "manual": return `Von Hand ${fmtTemp(l.temp)} °C${l.until ? until : ", bis auf Weiteres"}`;
         default: return `${this._lvName(l.level)} ${fmtTemp(l.temp)} °C${until}`;
@@ -1171,7 +1171,7 @@
       const active = m.type === "away";
       const st = {
         temp: active ? m.temp : this._data.settings.away_temp,
-        how: active && m.until ? "until" : "open",
+        how: active && m.until ? "until" : active && m.auto_end ? "home" : "open",
         hours: 24,
       };
       const pad = (n) => String(n).padStart(2, "0");
@@ -1194,13 +1194,14 @@
       showDurEnd();
       const panes = {
         open: h("p", { class: "hint", text: "Gilt, bis du es beendest." }),
+        home: h("p", { class: "hint", text: "Endet von selbst, sobald jemand zu Hause ist." }),
         duration: h("div", {}, h("div", { class: "choices" }, durChips), durEnd),
         until: h("div", { class: "row2" },
           h("label", { class: "field", style: "margin-top:0" }, h("span", { class: "lbl", text: "Zurück am" }), dateIn),
           h("label", { class: "field", style: "margin-top:0" }, h("span", { class: "lbl", text: "um" }), timeIn)),
       };
       const paneBox = h("div", { style: "margin-top:12px" });
-      const howOpts = [["open", "Bis auf Weiteres"], ["duration", "Für eine Dauer"], ["until", "Bis Zeitpunkt"]];
+      const howOpts = [...(active && m.auto_end ? [["home", "Bis jemand heimkommt"]] : []), ["open", "Bis auf Weiteres"], ["duration", "Für eine Dauer"], ["until", "Bis Zeitpunkt"]];
       const howBtns = howOpts.map(([k, label]) => h("button", { class: "chip", "aria-pressed": String(k === st.how), onclick: () => {
         st.how = k; howBtns.forEach((b, i) => b.setAttribute("aria-pressed", String(howOpts[i][0] === k))); paneBox.replaceChildren(panes[k]);
       } }, label));
@@ -1214,7 +1215,7 @@
           until = new Date(`${dateIn.value}T${timeIn.value}`);
           if (until <= new Date()) { this._toast("Der Zeitpunkt muss in der Zukunft liegen."); return; }
         }
-        await this._call({ type: "heizplan/mode", mode: "away", temp: st.temp, until: until ? until.toISOString() : null }, e.currentTarget);
+        await this._call({ type: "heizplan/mode", mode: "away", temp: st.temp, until: until ? until.toISOString() : null, auto_end: st.how === "home" }, e.currentTarget);
         this._closeSheet();
       } }, active ? "Übernehmen" : "Abwesend starten");
 

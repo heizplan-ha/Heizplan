@@ -282,3 +282,9 @@ def test_away_hint_messages_follow_mode():
 def test_away_hint_unknown_from_start():
     assert _hint({}, None, T0) == ({}, None)
     assert _hint({}, False, T0, away_hint=False, left=T0)[1] is None
+
+
+def test_auto_end_survives_normalize():
+    m = {"type": "away", "until": None, "temp": 16.0, "auto_end": True}
+    assert logic.normalize_mode(m, {}) == m
+    assert "auto_end" not in logic.normalize_mode({"type": "away", "until": None, "temp": 16.0}, {})
