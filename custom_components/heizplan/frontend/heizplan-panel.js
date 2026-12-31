@@ -68,6 +68,7 @@
     away: "M9 3h6a2 2 0 0 1 2 2v2h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2V5a2 2 0 0 1 2-2m0 2v2h6V5H9M5 9v9h14V9H5m4 2h2v5H9v-5m4 0h2v5h-2v-5z",
     alert: "M12 2 1 21h22L12 2m0 4.3 7.53 13.2H4.47L12 6.3M11 10v5h2v-5h-2m0 6v2h2v-2h-2z",
     bell: "M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2m6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z",
+    flame: "M17.66 11.2c-.23-.3-.51-.56-.77-.82-.67-.6-1.43-1.03-2.07-1.66C13.33 7.26 13 4.85 13.95 3c-.95.23-1.78.75-2.49 1.32C8.87 6.4 7.85 10.07 9.07 13.22c.04.1.08.2.08.33 0 .22-.15.42-.35.5-.23.1-.47.04-.66-.12a.58.58 0 0 1-.14-.17c-1.13-1.43-1.31-3.48-.55-5.12C5.78 10 4.87 12.3 5 14.47c.06.5.12 1 .29 1.5.14.6.41 1.2.71 1.73 1.08 1.73 2.95 2.97 4.96 3.22 2.14.27 4.43-.12 6.07-1.6 1.83-1.66 2.47-4.32 1.53-6.6l-.13-.26c-.21-.46-.77-1.26-.77-1.26m-3.16 6.3c-.28.24-.74.5-1.1.6-1.12.4-2.24-.16-2.9-.82 1.19-.28 1.9-1.16 2.11-2.05.17-.8-.15-1.46-.28-2.23-.12-.74-.1-1.37.17-2.06.19.38.39.76.63 1.06.77 1 1.98 1.44 2.24 2.8.04.14.06.28.06.43.03.82-.33 1.72-.93 2.27z",
     trash: "M9 3v1H4v2h1v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6h1V4h-5V3H9m-2 3h10v13H7V6m2 2v9h2V8H9m4 0v9h2V8h-2z",
   };
 
@@ -274,7 +275,7 @@
   .switch .sw[aria-checked="true"] { color: var(--hp-surface); font-weight: 500; }
   .room.home { padding: 18px 0 16px; }
   .home-grid { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
-  .home-left .room-name { margin-bottom: 2px; }
+  .home-left .room-name { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; margin-bottom: 2px; }
   .home-set { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
   .set-lbl { font-size: 12px; color: var(--hp-muted); }
   .set-ctrl { display: flex; align-items: center; gap: 6px; }
@@ -282,6 +283,10 @@
   .round.big { width: 48px; height: 48px; }
   .round.big svg { width: 22px; height: 22px; }
   .room.home .stack { margin-top: 8px; }
+  .heating { display: inline-flex; align-items: center; gap: 2px; font-size: 14px; color: #c2500c; }
+  .heating[hidden] { display: none; }
+  .heating svg { width: 18px; height: 18px; fill: #ff6f22; }
+  :host([dark]) .heating { color: #ff9a62; }
   .room-extra { display: flex; gap: 16px; flex-wrap: wrap; }
   .dur-btn { padding-left: 0; color: var(--hp-text); min-height: 40px; text-decoration: underline; text-underline-offset: 3px; }
   .dur { margin-top: 8px; padding: 12px; border-radius: 14px; background: color-mix(in srgb, var(--hp-text) 6%, var(--hp-surface)); }
@@ -737,9 +742,10 @@
       }
       els.nowLine = h("div", { class: "now" });
       els.strip.append(els.nowLine);
+      els.heat = h("span", { class: "heating", hidden: true }, svgIcon(ICON.flame), "heizt");
       const section = h("section", { class: "room home" },
         h("div", { class: "home-grid" },
-          h("div", { class: "home-left" }, h("h2", { class: "room-name", text: room.name }), els.now),
+          h("div", { class: "home-left" }, h("h2", { class: "room-name" }, room.name, els.heat), els.now),
           h("div", { class: "home-set" }, h("span", { class: "set-lbl", text: "Ziel" }), h("div", { class: "set-ctrl" }, els.minus, els.val, els.plus))),
         els.state, els.alert, els.extra, els.dur, els.strip);
       this._roomEls.set(room.id, els);
@@ -945,6 +951,7 @@
         const known = current !== null && current !== undefined;
         rollen(els.nowNum, known ? fmtTemp(current) : "–");
         els.now.lastChild.hidden = !known;
+        els.heat.hidden = st.hvac_action !== "heating";
         if (els.pending === undefined) rollen(els.val, st.desired === undefined ? "–" : `${fmtTemp(st.desired)}°`);
         const locked = !st.available || ["window", "away"].includes(st.kind);
         els.minus.disabled = locked; els.plus.disabled = locked;
