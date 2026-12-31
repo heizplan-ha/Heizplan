@@ -166,6 +166,7 @@ def ws_resume(hass, connection, msg):
             vol.Optional("quiet_start"): HHMM,
             vol.Optional("quiet_end"): HHMM,
             vol.Optional("away_hint"): bool,
+            vol.Optional("overview_shortcut"): bool,
             vol.Optional("away_hint_hours"): vol.All(vol.Coerce(int), vol.Range(min=2, max=72)),
         },
     }

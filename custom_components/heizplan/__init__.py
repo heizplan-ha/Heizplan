@@ -10,7 +10,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from . import websocket
+from . import overview, websocket
 from .const import DOMAIN, PANEL_COMPONENT, PANEL_URL, STATIC_URL
 from .engine import HeizplanEngine
 
@@ -45,13 +45,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         require_admin=False,
         config={},
     )
+    frontend.add_extra_js_url(hass, f"{STATIC_URL}/heizplan-overview.js?v={version}")
     await engine.async_start()
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     frontend.async_remove_panel(hass, PANEL_URL)
+    version = hass.data.get(f"{DOMAIN}_version", "?")
+    frontend.remove_extra_js_url(hass, f"{STATIC_URL}/heizplan-overview.js?v={version}")
     engine: HeizplanEngine | None = hass.data.pop(DOMAIN, None)
     if engine:
         await engine.async_stop()
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    await overview.async_sync(hass, False, False, False)

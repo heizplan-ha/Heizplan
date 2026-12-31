@@ -46,6 +46,8 @@ DEFAULT_SETTINGS = {
     # Länger weg: nach so vielen Stunden fragen, ob „Abwesend“ starten soll (siehe presence.py)
     "away_hint": True,
     "away_hint_hours": 12,
+    # Verknüpfung „Heizung“ auf der Übersicht (siehe overview.py)
+    "overview_shortcut": True,
 }
 
 MODES = ["plan", "away"]

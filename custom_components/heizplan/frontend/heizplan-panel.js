@@ -1474,8 +1474,10 @@
       if (!this._data) return;
       const s = clone(this._data.settings);
       const initial = JSON.stringify(s);
+      const shortBox = schalter(s.overview_shortcut);
+      shortBox.addEventListener("change", () => { s.overview_shortcut = shortBox.checked; });
       const save = h("button", { class: "btn primary", onclick: async (e) => {
-        await this._call({ type: "heizplan/settings", settings: { manual_hours: s.manual_hours, window_delay: s.window_delay, window_after_min: s.window_after_min ?? 5 } }, e.currentTarget);
+        await this._call({ type: "heizplan/settings", settings: { overview_shortcut: s.overview_shortcut, manual_hours: s.manual_hours, window_delay: s.window_delay, window_after_min: s.window_after_min ?? 5 } }, e.currentTarget);
         this._closeSheet();
         this._toast("Einstellungen gespeichert", true);
       } }, "Speichern");
@@ -1492,6 +1494,9 @@
           h("div", { class: "field" },
             this._stepper("Nachlauf nach dem Schließen", s.window_after_min ?? 5, { step: 1, min: 0, max: 30, format: (x) => (x ? fmtMinutes(x) : "aus") }, (v) => { s.window_after_min = v; }),
             h("p", { class: "hint", text: "So lange bleibt die Heizung noch aus, nachdem das Fenster wieder zu ist. Wände und Möbel wärmen die frische Luft in der Zeit schon etwas an." })),
+          h("div", { class: "field al-kind" },
+            h("label", { class: "check" }, shortBox, h("span", {}, h("b", { text: "Auf der Übersicht zeigen" }),
+              h("small", { text: "Verknüpfung zur Heizung auf der Startseite von Home Assistant. Wird geheizt, zeigt sie eine Flamme in Orange." })))),
         ],
         foot: [h("button", { class: "btn", onclick: () => this._sheetClose() }, "Abbrechen"), save],
       });

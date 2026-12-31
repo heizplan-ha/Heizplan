@@ -19,7 +19,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import logic
+from . import logic, overview
 from .const import SIGNAL_UPDATE, STORAGE_KEY, STORAGE_VERSION, TICK_SECONDS
 from .presence import PresenceWatcher
 from .watch import AlertWatcher
@@ -55,6 +55,7 @@ class HeizplanEngine:
         self._pending_calls: list = []
         # Fenster, die nach dem Schließen noch nachlaufen: Entität -> Zeitpunkt des Schließens
         self._closed_at: dict[str, datetime] = {}
+        self._overview_seen: tuple[bool, bool] | None = None
         self.watcher = AlertWatcher(hass, self)
         self.presence = PresenceWatcher(hass, self)
 
@@ -72,6 +73,7 @@ class HeizplanEngine:
             "rooms": migrated["rooms"],
             "mode": logic.normalize_mode(stored.get("mode"), settings),
             "overrides": stored.get("overrides", {}),
+            "overview_added": stored.get("overview_added", False),
         }
         await self.watcher.async_load()
         await self.presence.async_load()
@@ -247,8 +249,34 @@ class HeizplanEngine:
             self.presence.update(now)
         except Exception:  # noqa: BLE001 – die Frage nach „Abwesend“ darf die Steuerung nie stören
             _LOGGER.exception("Fehler bei der Erkennung längerer Abwesenheit")
+        self._update_overview()
         if notify:
             async_dispatcher_send(self.hass, SIGNAL_UPDATE)
+
+    def _update_overview(self) -> None:
+        """Verknüpfung auf der Übersicht nachziehen, wenn Heizen beginnt oder endet."""
+        seen = (
+            bool(self.data["settings"]["overview_shortcut"]),
+            any(s.get("hvac_action") == "heating" for s in self.status.values()),
+        )
+        if seen != self._overview_seen:
+            self._overview_seen = seen
+            self.hass.async_create_task(self._sync_overview(*seen))
+
+    async def _sync_overview(self, enabled: bool, heating: bool) -> None:
+        try:
+            now_enabled, added = await overview.async_sync(
+                self.hass, enabled, heating, self.data["overview_added"]
+            )
+        except Exception:  # noqa: BLE001 – die Übersicht darf die Steuerung nie stören
+            _LOGGER.exception("Verknüpfung auf der Übersicht konnte nicht aktualisiert werden")
+            return
+        if (now_enabled, added) == (enabled, self.data["overview_added"]):
+            return
+        self.data["overview_added"] = added
+        self.data["settings"]["overview_shortcut"] = now_enabled
+        self._save()
+        async_dispatcher_send(self.hass, SIGNAL_UPDATE)
 
     def _evaluate_room(self, room: dict[str, Any], now: datetime) -> dict[str, Any]:
         state = self.hass.states.get(room.get("climate", "")) if room.get("climate") else None
